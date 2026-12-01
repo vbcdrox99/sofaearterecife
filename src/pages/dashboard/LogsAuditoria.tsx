@@ -18,7 +18,9 @@ import {
   Shield,
   RotateCcw,
   CheckCircle2,
-  Layers
+  Layers,
+  AlertTriangle,
+  DollarSign
 } from "lucide-react";
 import DashboardLayout from "@/components/dashboard/DashboardLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -54,8 +56,36 @@ const STORE_LABELS: Record<string, string> = {
   todas: "Todas as Lojas",
 };
 
+const ROLE_LABELS: Record<string, string> = {
+  admin: "Administrador",
+  gerente: "Gerente",
+  fabrica: "Fábrica",
+  funcionario: "Funcionário",
+  sistema: "Sistema",
+};
+
+const PRICE_FIELDS = [
+  "valor_total",
+  "preco_unitario",
+  "frete",
+  "desconto_valor",
+  "desconto_tipo",
+  "valor_orcamento",
+  "valor_pago",
+] as const;
+
+const isPriceField = (campo: string) =>
+  (PRICE_FIELDS as readonly string[]).includes(campo);
+
+const isPriceEditLog = (log: PedidoLog) =>
+  log.acao === 'editado' &&
+  Object.keys(log.alteracoes || {}).some((campo) => isPriceField(campo));
+
 const FIELD_LABELS: Record<string, string> = {
   valor_total: "Valor Total",
+  preco_unitario: "Preço Unitário",
+  valor_orcamento: "Valor Orçamento",
+  valor_pago: "Valor Pago",
   cliente_nome: "Nome do Cliente",
   cliente_telefone: "Telefone",
   cliente_endereco: "Endereço",
@@ -77,7 +107,14 @@ const FIELD_LABELS: Record<string, string> = {
 const formatValue = (key: string, val: any): string => {
   if (val === null || val === undefined || val === '') return '—';
   
-  if (key === 'valor_total' || key === 'frete' || key === 'desconto_valor') {
+  if (
+    key === 'valor_total' ||
+    key === 'preco_unitario' ||
+    key === 'valor_orcamento' ||
+    key === 'valor_pago' ||
+    key === 'frete' ||
+    key === 'desconto_valor'
+  ) {
     const num = typeof val === 'number' ? val : parseFloat(val);
     if (!isNaN(num)) {
       return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(num);
@@ -123,6 +160,7 @@ export default function LogsAuditoria() {
   const [termoBusca, setTermoBusca] = useState('');
   const [filtroAcao, setFiltroAcao] = useState<'todos' | 'criado' | 'editado' | 'excluido'>('todos');
   const [filtroLoja, setFiltroLoja] = useState<string>('todas');
+  const [somenteEdicoesPreco, setSomenteEdicoesPreco] = useState(false);
   const [selectedLog, setSelectedLog] = useState<PedidoLog | null>(null);
 
   const { data: logs = [], isLoading, refetch, isFetching } = useQuery<PedidoLog[]>({
@@ -141,24 +179,14 @@ export default function LogsAuditoria() {
     refetchInterval: 15000, // Atualização periódica automática
   });
 
-  // Guardião de Rota
-  if (authLoading) {
-    return (
-      <DashboardLayout title="Histórico de Logs">
-        <div className="flex items-center justify-center min-h-[400px]">
-          <Clock className="h-8 w-8 animate-spin text-primary" />
-        </div>
-      </DashboardLayout>
-    );
-  }
-
-  if (!isAdmin) {
-    return <Navigate to="/dashboard" replace />;
-  }
-
   // Filtragem dos logs em memória
   const filteredLogs = useMemo(() => {
     return logs.filter((log) => {
+      // Filtro especial: somente edições de preço/valores
+      if (somenteEdicoesPreco && !isPriceEditLog(log)) {
+        return false;
+      }
+
       // Filtro por Ação
       if (filtroAcao !== 'todos' && log.acao !== filtroAcao) {
         return false;
@@ -175,19 +203,21 @@ export default function LogsAuditoria() {
         const numStr = log.numero_pedido ? String(log.numero_pedido).toLowerCase() : '';
         const clienteStr = log.cliente_nome ? log.cliente_nome.toLowerCase() : '';
         const userStr = log.user_nome ? log.user_nome.toLowerCase() : '';
+        const roleStr = log.user_role ? (ROLE_LABELS[log.user_role] || log.user_role).toLowerCase() : '';
         const alteracoesStr = JSON.stringify(log.alteracoes || {}).toLowerCase();
 
         return (
           numStr.includes(query) ||
           clienteStr.includes(query) ||
           userStr.includes(query) ||
+          roleStr.includes(query) ||
           alteracoesStr.includes(query)
         );
       }
 
       return true;
     });
-  }, [logs, filtroAcao, filtroLoja, termoBusca]);
+  }, [logs, filtroAcao, filtroLoja, termoBusca, somenteEdicoesPreco]);
 
   // Contadores para os Cards de Métricas
   const contadores = useMemo(() => {
@@ -195,8 +225,24 @@ export default function LogsAuditoria() {
     const criados = logs.filter(l => l.acao === 'criado').length;
     const editados = logs.filter(l => l.acao === 'editado').length;
     const excluidos = logs.filter(l => l.acao === 'excluido').length;
-    return { total, criados, editados, excluidos };
+    const edicoesPreco = logs.filter(isPriceEditLog).length;
+    return { total, criados, editados, excluidos, edicoesPreco };
   }, [logs]);
+
+  // Guardião de Rota
+  if (authLoading) {
+    return (
+      <DashboardLayout title="Histórico de Logs">
+        <div className="flex items-center justify-center min-h-[400px]">
+          <Clock className="h-8 w-8 animate-spin text-primary" />
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  if (!isAdmin) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   const renderAcaoBadge = (acao: PedidoLog['acao']) => {
     switch (acao) {
@@ -244,8 +290,12 @@ export default function LogsAuditoria() {
       );
     }
 
-    // Edição: lista de campos modificados
-    const chaves = Object.keys(log.alteracoes || {});
+    // Edição: lista de campos modificados (coloca campos de preço primeiro para dar destaque)
+    const chaves = Object.keys(log.alteracoes || {}).sort((a, b) => {
+      const aPrice = isPriceField(a) ? 0 : 1;
+      const bPrice = isPriceField(b) ? 0 : 1;
+      return aPrice - bPrice;
+    });
     if (chaves.length === 0) {
       return <span className="text-xs text-muted-foreground">Edição registrada</span>;
     }
@@ -257,17 +307,24 @@ export default function LogsAuditoria() {
           const label = FIELD_LABELS[campo] || campo;
           const deStr = info?.de !== undefined ? formatValue(campo, info.de) : null;
           const paraStr = info?.para !== undefined ? formatValue(campo, info.para) : null;
+          const ehPreco = isPriceField(campo);
 
           return (
             <span
               key={campo}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-muted text-[11px] font-medium border text-foreground"
+              className={cn(
+                "inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border",
+                ehPreco
+                  ? "bg-amber-500/15 border-amber-500/40 text-amber-900 dark:text-amber-200 font-semibold"
+                  : "bg-muted text-foreground"
+              )}
               title={`${label}: de ${deStr} para ${paraStr}`}
             >
+              {ehPreco && <DollarSign className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />}
               <span>{label}:</span>
               {deStr !== null && <span className="line-through text-muted-foreground">{deStr}</span>}
-              <ArrowRight className="w-2.5 h-2.5 text-primary shrink-0" />
-              <span className="text-primary font-semibold">{paraStr}</span>
+              <ArrowRight className={cn("w-2.5 h-2.5 shrink-0", ehPreco ? "text-amber-600 dark:text-amber-400" : "text-primary")} />
+              <span className={cn("font-semibold", ehPreco ? "text-amber-700 dark:text-amber-300" : "text-primary")}>{paraStr}</span>
             </span>
           );
         })}
@@ -307,8 +364,41 @@ export default function LogsAuditoria() {
           </Button>
         </div>
 
+        {/* Alerta Especial de Edições de Preço (apenas Admin) */}
+        {contadores.edicoesPreco > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-amber-500/40 bg-amber-500/10">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="h-9 w-9 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                  Alerta de Alteração de Preços: {contadores.edicoesPreco}{' '}
+                  {contadores.edicoesPreco === 1 ? 'registro encontrado' : 'registros encontrados'}
+                </p>
+                <p className="text-xs text-amber-800/80 dark:text-amber-300/80">
+                  Edições que alteraram Valor Total, Preço Unitário, Frete ou Desconto estão destacadas em âmbar abaixo.
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant={somenteEdicoesPreco ? "default" : "outline"}
+              onClick={() => setSomenteEdicoesPreco(prev => !prev)}
+              className={cn(
+                "gap-1.5 shrink-0 font-semibold",
+                !somenteEdicoesPreco && "border-amber-500/50 text-amber-800 dark:text-amber-200 hover:bg-amber-500/20"
+              )}
+            >
+              <DollarSign className="w-4 h-4" />
+              {somenteEdicoesPreco ? "Mostrar Todos os Logs" : "Filtrar Edições de Preço"}
+            </Button>
+          </div>
+        )}
+
         {/* Cards de Métricas */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           <Card className="shadow-sm">
             <CardContent className="p-4 flex items-center justify-between">
               <div>
@@ -345,6 +435,25 @@ export default function LogsAuditoria() {
             </CardContent>
           </Card>
 
+          <Card
+            onClick={() => setSomenteEdicoesPreco(prev => !prev)}
+            className={cn(
+              "shadow-sm cursor-pointer transition-all hover:border-amber-500/60",
+              somenteEdicoesPreco && "ring-2 ring-amber-500 border-amber-500 bg-amber-500/5"
+            )}
+            title="Clique para filtrar apenas edições que alteraram preços"
+          >
+            <CardContent className="p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-medium text-amber-700 dark:text-amber-400 uppercase">Alterações de Preço</p>
+                <p className="text-2xl font-bold mt-1 text-amber-600 dark:text-amber-400">{contadores.edicoesPreco}</p>
+              </div>
+              <div className="h-10 w-10 rounded-full bg-amber-500/15 flex items-center justify-center text-amber-600 dark:text-amber-400">
+                <DollarSign className="w-5 h-5" />
+              </div>
+            </CardContent>
+          </Card>
+
           <Card className="shadow-sm">
             <CardContent className="p-4 flex items-center justify-between">
               <div>
@@ -364,7 +473,7 @@ export default function LogsAuditoria() {
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
               
               {/* Campo de Busca */}
-              <div className="md:col-span-6 relative">
+              <div className="md:col-span-4 relative">
                 <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   placeholder="Buscar por nº do pedido, cliente ou colaborador..."
@@ -390,6 +499,25 @@ export default function LogsAuditoria() {
                     <SelectItem value="loja_3">Tamarineira</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+
+              {/* Filtro Especial: Apenas Edições de Preço */}
+              <div className="md:col-span-2">
+                <Button
+                  type="button"
+                  variant={somenteEdicoesPreco ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setSomenteEdicoesPreco(prev => !prev)}
+                  className={cn(
+                    "w-full h-9 text-xs gap-1.5 font-semibold",
+                    somenteEdicoesPreco
+                      ? "bg-amber-600 hover:bg-amber-700 text-white"
+                      : "border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10"
+                  )}
+                >
+                  <DollarSign className="w-3.5 h-3.5" />
+                  <span>Só Preços ({contadores.edicoesPreco})</span>
+                </Button>
               </div>
 
               {/* Botões de Ação */}
@@ -455,8 +583,17 @@ export default function LogsAuditoria() {
                         }
                       })();
 
+                      const alterouPreco = isPriceEditLog(log);
+
                       return (
-                        <TableRow key={log.id} className="hover:bg-muted/40">
+                        <TableRow
+                          key={log.id}
+                          className={cn(
+                            alterouPreco
+                              ? "bg-amber-500/5 hover:bg-amber-500/10 border-l-4 border-l-amber-500"
+                              : "hover:bg-muted/40"
+                          )}
+                        >
                           {/* Data e Hora */}
                           <TableCell className="text-xs text-muted-foreground font-mono">
                             {dataFormatada}
@@ -464,7 +601,15 @@ export default function LogsAuditoria() {
 
                           {/* Badge de Ação */}
                           <TableCell>
-                            {renderAcaoBadge(log.acao)}
+                            <div className="flex flex-col items-start gap-1">
+                              {renderAcaoBadge(log.acao)}
+                              {alterouPreco && (
+                                <Badge className="bg-amber-500/20 text-amber-800 dark:text-amber-300 border-amber-500/40 gap-1 text-[10px] font-bold">
+                                  <AlertTriangle className="w-2.5 h-2.5" />
+                                  Alterou Preço
+                                </Badge>
+                              )}
+                            </div>
                           </TableCell>
 
                           {/* Número do Pedido */}
@@ -494,7 +639,7 @@ export default function LogsAuditoria() {
                               </span>
                               {log.user_role && log.user_role !== 'sistema' && (
                                 <span className="text-[10px] text-muted-foreground uppercase">
-                                  {log.user_role}
+                                  {ROLE_LABELS[log.user_role] || log.user_role}
                                 </span>
                               )}
                             </div>
@@ -576,6 +721,14 @@ export default function LogsAuditoria() {
                 </div>
               </div>
 
+              {/* Alerta se a edição alterou valores financeiros */}
+              {isPriceEditLog(selectedLog) && (
+                <div className="flex items-center gap-2.5 p-3 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 font-semibold">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>Atenção: esta edição alterou valores financeiros (preço, frete ou desconto) do pedido.</span>
+                </div>
+              )}
+
               {/* Se for Edição, tabela de Antes e Depois */}
               {selectedLog.acao === 'editado' && (
                 <div className="space-y-2">
@@ -596,16 +749,20 @@ export default function LogsAuditoria() {
                           const label = FIELD_LABELS[campo] || campo;
                           const deStr = diff?.de !== undefined ? formatValue(campo, diff.de) : '—';
                           const paraStr = diff?.para !== undefined ? formatValue(campo, diff.para) : '—';
+                          const ehPreco = isPriceField(campo);
 
                           return (
-                            <TableRow key={campo} className="text-xs">
-                              <TableCell className="font-medium text-foreground">
-                                {label}
+                            <TableRow key={campo} className={cn("text-xs", ehPreco && "bg-amber-500/5")}>
+                              <TableCell className={cn("font-medium text-foreground", ehPreco && "text-amber-800 dark:text-amber-300 font-bold")}>
+                                <span className="inline-flex items-center gap-1.5">
+                                  {ehPreco && <DollarSign className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />}
+                                  {label}
+                                </span>
                               </TableCell>
                               <TableCell className="text-muted-foreground line-through bg-red-500/5">
                                 {deStr}
                               </TableCell>
-                              <TableCell className="font-semibold text-primary bg-emerald-500/5">
+                              <TableCell className={cn("font-semibold bg-emerald-500/5", ehPreco ? "text-amber-700 dark:text-amber-300 font-bold" : "text-primary")}>
                                 {paraStr}
                               </TableCell>
                             </TableRow>

@@ -254,6 +254,7 @@ export type Database = {
           dimensoes: string | null
           espuma: string
           id: string
+          nota_interna?: string | null
           observacoes: string | null
           pedido_id: string
           preco_unitario: number | null
@@ -278,6 +279,7 @@ export type Database = {
           dimensoes?: string | null
           espuma: string
           id?: string
+          nota_interna?: string | null
           observacoes?: string | null
           pedido_id: string
           preco_unitario?: number | null
@@ -302,6 +304,7 @@ export type Database = {
           dimensoes?: string | null
           espuma?: string
           id?: string
+          nota_interna?: string | null
           observacoes?: string | null
           pedido_id?: string
           preco_unitario?: number | null
@@ -567,8 +570,42 @@ export type Database = {
           },
         ]
       }
+      produtos_catalogo: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          nome: string
+          profundidade_aberto: string | null
+          tamanho: string
+          tecido: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          nome: string
+          profundidade_aberto?: string | null
+          tamanho: string
+          tecido: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          nome?: string
+          profundidade_aberto?: string | null
+          tamanho?: string
+          tecido?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
+          cargo_display: string | null
           created_at: string
           email: string | null
           id: string
@@ -576,11 +613,13 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           sector: Database["public"]["Enums"]["app_sector"]
           store: Database["public"]["Enums"]["app_store"]
+          stores: string[] | null
           tipo: Database["public"]["Enums"]["tipo_usuario"]
           updated_at: string
           user_id: string
         }
         Insert: {
+          cargo_display?: string | null
           created_at?: string
           email?: string | null
           id?: string
@@ -588,11 +627,13 @@ export type Database = {
           role?: Database["public"]["Enums"]["app_role"]
           sector?: Database["public"]["Enums"]["app_sector"]
           store?: Database["public"]["Enums"]["app_store"]
+          stores?: string[] | null
           tipo?: Database["public"]["Enums"]["tipo_usuario"]
           updated_at?: string
           user_id: string
         }
         Update: {
+          cargo_display?: string | null
           created_at?: string
           email?: string | null
           id?: string
@@ -600,6 +641,7 @@ export type Database = {
           role?: Database["public"]["Enums"]["app_role"]
           sector?: Database["public"]["Enums"]["app_sector"]
           store?: Database["public"]["Enums"]["app_store"]
+          stores?: string[] | null
           tipo?: Database["public"]["Enums"]["tipo_usuario"]
           updated_at?: string
           user_id?: string
@@ -636,7 +678,7 @@ export type Database = {
       is_admin: { Args: { _user_id: string }; Returns: boolean }
     }
     Enums: {
-      app_role: "admin" | "gerente" | "funcionario"
+      app_role: "admin" | "gerente" | "funcionario" | "fabrica"
       app_sector:
         | "geral"
         | "marcenaria"
@@ -781,7 +823,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
-      app_role: ["admin", "gerente", "funcionario"],
+      app_role: ["admin", "gerente", "funcionario", "fabrica"],
       app_sector: [
         "geral",
         "marcenaria",

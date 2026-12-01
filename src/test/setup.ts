@@ -1,5 +1,27 @@
 import '@testing-library/jest-dom';
+import React from 'react';
 import { vi } from 'vitest';
+
+const createQueryBuilder = () => {
+  const result = { data: [], error: null };
+  const singleResult = { data: null, error: null };
+  const builder: Record<string, unknown> = {
+    select: vi.fn(() => builder),
+    insert: vi.fn(() => builder),
+    update: vi.fn(() => builder),
+    delete: vi.fn(() => builder),
+    eq: vi.fn(() => builder),
+    neq: vi.fn(() => builder),
+    in: vi.fn(() => builder),
+    order: vi.fn(() => builder),
+    limit: vi.fn(() => builder),
+    single: vi.fn().mockResolvedValue(singleResult),
+    maybeSingle: vi.fn().mockResolvedValue(singleResult),
+    then: (onFulfilled?: (value: typeof result) => unknown, onRejected?: (reason: unknown) => unknown) =>
+      Promise.resolve(result).then(onFulfilled, onRejected),
+  };
+  return builder;
+};
 
 // Mock do Supabase
 vi.mock('@/integrations/supabase/client', () => ({
@@ -10,26 +32,7 @@ vi.mock('@/integrations/supabase/client', () => ({
       signInWithPassword: vi.fn(),
       signOut: vi.fn(),
     },
-    from: vi.fn(() => ({
-      select: vi.fn(() => ({
-        eq: vi.fn(() => ({
-          data: [],
-          error: null,
-        })),
-      })),
-      insert: vi.fn(() => ({
-        data: null,
-        error: null,
-      })),
-      update: vi.fn(() => ({
-        data: null,
-        error: null,
-      })),
-      delete: vi.fn(() => ({
-        data: null,
-        error: null,
-      })),
-    })),
+    from: vi.fn(() => createQueryBuilder()),
   },
 }));
 
@@ -43,13 +46,29 @@ vi.mock('react-router-dom', async () => {
   };
 });
 
+const createMotionMock = (tag: keyof JSX.IntrinsicElements) =>
+  React.forwardRef<HTMLElement, Record<string, unknown>>(
+    ({ whileHover, whileTap, initial, animate, exit, transition, variants, layout, layoutId, ...props }, ref) => {
+      void whileHover;
+      void whileTap;
+      void initial;
+      void animate;
+      void exit;
+      void transition;
+      void variants;
+      void layout;
+      void layoutId;
+      return React.createElement(tag, { ...props, ref });
+    }
+  );
+
 // Mock do Framer Motion
 vi.mock('framer-motion', () => ({
   motion: {
-    div: 'div',
-    aside: 'aside',
-    main: 'main',
-    button: 'button',
+    div: createMotionMock('div'),
+    aside: createMotionMock('aside'),
+    main: createMotionMock('main'),
+    button: createMotionMock('button'),
   },
   AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
 }));

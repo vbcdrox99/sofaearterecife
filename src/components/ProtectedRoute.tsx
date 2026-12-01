@@ -1,14 +1,20 @@
 import { Navigate } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, UserRole } from '@/contexts/AuthContext';
 import { motion } from 'framer-motion';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
   requireAdmin?: boolean;
   blockGerenteDashboard?: boolean;
+  allowedRoles?: UserRole[];
 }
 
-export const ProtectedRoute = ({ children, requireAdmin = false, blockGerenteDashboard = false }: ProtectedRouteProps) => {
+export const ProtectedRoute = ({
+  children,
+  requireAdmin = false,
+  blockGerenteDashboard = false,
+  allowedRoles,
+}: ProtectedRouteProps) => {
   const { user, profile, loading, isAdmin } = useAuth();
 
   if (loading) {
@@ -54,11 +60,10 @@ export const ProtectedRoute = ({ children, requireAdmin = false, blockGerenteDas
     );
   }
 
-  if (requireAdmin && !isAdmin) {
-    return <Navigate to="/dashboard/producao" replace />;
+  if (allowedRoles && profile?.role && !isAdmin && !allowedRoles.includes(profile.role)) {
+    return <Navigate to="/dashboard" replace />;
   }
 
-  // Acesso liberado conforme papéis (validações requireAdmin tratam acessos não autorizados)
   // Gerente cannot access dashboard (Administração)
   if (blockGerenteDashboard && profile?.role === 'gerente') {
     return <Navigate to="/dashboard/novo-pedido" replace />;

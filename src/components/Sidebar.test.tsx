@@ -125,4 +125,25 @@ describe('Sidebar', () => {
     // Deve exibir o seletor com a opção Minhas Lojas
     expect(screen.getByText('Minhas Lojas')).toBeInTheDocument();
   });
+
+  it('deve exibir cargo Fábrica, seletor Todas as Lojas e ocultar itens de admin quando for fabrica', () => {
+    (useAuth as any).mockReturnValue({
+      profile: { nome_completo: 'Equipe Fábrica', role: 'fabrica' },
+      isAdmin: false,
+      isFabrica: true,
+      canViewAllStores: true,
+      userStores: ['loja_1'],
+      selectedStore: 'todas',
+      setSelectedStore: mockSetSelectedStore,
+      signOut: mockSignOut,
+    });
+
+    renderWithProviders(<Sidebar isOpen={true} onToggle={mockOnToggle} />);
+
+    expect(screen.getByText('Fábrica')).toBeInTheDocument();
+    expect(screen.getByText('Todas as Lojas')).toBeInTheDocument();
+    expect(screen.getByText('Compra de Tecidos')).toBeInTheDocument();
+    expect(screen.queryByText('Cadastro de Funcionários')).not.toBeInTheDocument();
+    expect(screen.queryByText('Histórico de Logs')).not.toBeInTheDocument();
+  });
 });

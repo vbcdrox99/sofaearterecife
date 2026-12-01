@@ -51,7 +51,8 @@ type NavItem = {
 };
 
 const Sidebar = ({ isOpen = true, onToggle, isCollapsed = false, onToggleCollapse }: SidebarProps) => {
-  const { profile, signOut, isAdmin, selectedStore, setSelectedStore, userStores } = useAuth();
+  const { profile, signOut, isAdmin, canViewAllStores, selectedStore, setSelectedStore, userStores } = useAuth();
+  const hasAllStoreAccess = canViewAllStores ?? isAdmin;
   const location = useLocation();
   const [isMobile, setIsMobile] = useState(false);
 
@@ -120,8 +121,8 @@ const Sidebar = ({ isOpen = true, onToggle, isCollapsed = false, onToggleCollaps
   if (profile?.role === 'admin' || profile?.tipo === 'admin') {
     // Admin sees everything
     allItems = [...navigationItems, ...adminItems];
-  } else if (profile?.role === 'gerente' || profile?.role === 'funcionario') {
-    // Gerente and Funcionario see everything except Admin Items
+  } else if (profile?.role === 'gerente' || profile?.role === 'funcionario' || profile?.role === 'fabrica') {
+    // Gerente, Funcionario and Fabrica see navigation items (no Admin Items)
     allItems = [...navigationItems];
   } else {
     allItems = [...navigationItems];
@@ -198,8 +199,8 @@ const Sidebar = ({ isOpen = true, onToggle, isCollapsed = false, onToggleCollaps
               )}
             </div>
 
-            {/* Store Selector (Admin or users with multiple stores) */}
-            {!isCollapsed && (isAdmin || userStores.length > 1) && (
+            {/* Store Selector (Admin, Fabrica or users with multiple stores) */}
+            {!isCollapsed && (hasAllStoreAccess || userStores.length > 1) && (
               <div className="mb-4">
                 <Select value={selectedStore} onValueChange={(v: any) => setSelectedStore(v)}>
                   <SelectTrigger className="w-full h-8 text-xs bg-muted/50 border-muted">
@@ -209,14 +210,14 @@ const Sidebar = ({ isOpen = true, onToggle, isCollapsed = false, onToggleCollaps
                     </div>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="todas">{isAdmin ? "Todas as Lojas" : "Minhas Lojas"}</SelectItem>
-                    {(isAdmin || userStores.includes('loja_1')) && (
+                    <SelectItem value="todas">{hasAllStoreAccess ? "Todas as Lojas" : "Minhas Lojas"}</SelectItem>
+                    {(hasAllStoreAccess || userStores.includes('loja_1')) && (
                       <SelectItem value="loja_1">Aragão</SelectItem>
                     )}
-                    {(isAdmin || userStores.includes('loja_2')) && (
+                    {(hasAllStoreAccess || userStores.includes('loja_2')) && (
                       <SelectItem value="loja_2">Boa Viagem</SelectItem>
                     )}
-                    {(isAdmin || userStores.includes('loja_3')) && (
+                    {(hasAllStoreAccess || userStores.includes('loja_3')) && (
                       <SelectItem value="loja_3">Tamarineira</SelectItem>
                     )}
                   </SelectContent>
@@ -225,7 +226,7 @@ const Sidebar = ({ isOpen = true, onToggle, isCollapsed = false, onToggleCollaps
             )}
 
             {/* Store badge for single store users */}
-            {!isCollapsed && !isAdmin && userStores.length === 1 && (
+            {!isCollapsed && !hasAllStoreAccess && userStores.length === 1 && (
               <div className="mb-4 px-3 py-1.5 bg-muted/50 rounded-md flex items-center gap-2 text-xs text-muted-foreground">
                 <Store className="w-3.5 h-3.5 text-primary" />
                 <span className="font-medium text-foreground">
@@ -239,8 +240,10 @@ const Sidebar = ({ isOpen = true, onToggle, isCollapsed = false, onToggleCollaps
               <div className="mt-4 p-3 bg-muted/50 rounded-lg">
                 <p className="text-sm font-medium">{profile?.nome_completo}</p>
                 <p className="text-xs text-muted-foreground capitalize">
-                  {(profile?.role === 'admin' || profile?.tipo === 'admin') ? 'Administrador' : 
-                   profile?.role === 'gerente' ? 'Gerente' : 'Funcionário'}
+                  {profile?.cargo_display ||
+                   ((profile?.role === 'admin' || profile?.tipo === 'admin') ? 'Administrador' :
+                    profile?.role === 'gerente' ? 'Gerente' :
+                    profile?.role === 'fabrica' ? 'Fábrica' : 'Funcionário')}
                 </p>
               </div>
             )}

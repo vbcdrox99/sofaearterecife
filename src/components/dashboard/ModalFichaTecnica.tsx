@@ -7,7 +7,14 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { SearchableSelect } from '@/components/dashboard/SearchableSelect';
-import { Loader2, CheckCircle2, Tag, Ruler, AlertCircle, Save, ExternalLink, Scissors } from 'lucide-react';
+import { ProdutoCatalogoAutocomplete } from '@/components/dashboard/ProdutoCatalogoAutocomplete';
+import {
+  produtosCatalogoService,
+  ProdutoCatalogoItem,
+  parseDimensoes,
+  formatDimensoes,
+} from '@/services/produtosCatalogoService';
+import { Loader2, CheckCircle2, Tag, Ruler, AlertCircle, Save, ExternalLink, Scissors, Lock } from 'lucide-react';
 
 export interface ModalFichaTecnicaProps {
   isOpen: boolean;
@@ -22,6 +29,7 @@ interface ItemFicha {
   sequencia: number;
   descricao: string;
   observacoes: string;
+  notaInterna: string;
   dimensaoLargura: string;
   dimensaoProfundidade: string;
   profundidadeAberto: string;
@@ -60,11 +68,12 @@ export function ModalFichaTecnica({
   // Itens de produto a serem editados
   const [itens, setItens] = useState<ItemFicha[]>([]);
 
-  // Categorias disponíveis
+  // Categorias disponíveis e catálogo de combinações
   const [espumas, setEspumas] = useState<string[]>(DEFAULT_ESPUMAS);
   const [tiposPe, setTiposPe] = useState<string[]>(DEFAULT_TIPOS_PE);
   const [bracos, setBracos] = useState<string[]>(DEFAULT_BRACOS);
   const [tecidos, setTecidos] = useState<string[]>(DEFAULT_TECIDOS);
+  const [catalogoProdutos, setCatalogoProdutos] = useState<ProdutoCatalogoItem[]>([]);
 
   useEffect(() => {
     if (isOpen && pedidoId) {
@@ -80,9 +89,13 @@ export function ModalFichaTecnica({
     try {
       setLoading(true);
 
-      // 1. Carregar categorias do banco com fallback
+      // 1. Carregar categorias e catálogo de combinações do banco com fallback
       try {
-        const { data: catData } = await supabase.from('categorias').select('tipo, nome');
+        const [{ data: catData }, combos] = await Promise.all([
+          supabase.from('categorias').select('tipo, nome'),
+          produtosCatalogoService.getAll(),
+        ]);
+        setCatalogoProdutos(combos);
         if (catData && catData.length > 0) {
           const esp = catData.filter(c => c.tipo === 'espuma').map(c => c.nome);
           const pes = catData.filter(c => c.tipo === 'tipo_pe').map(c => c.nome);
@@ -162,8 +175,9 @@ export function ModalFichaTecnica({
           return {
             id: it.id,
             sequencia: it.sequencia || 1,
-            descricao: it.descricao || 'Produto sem descrição',
+            descricao: it.descricao && it.descricao !== 'Produto sem descrição' ? it.descricao : '',
             observacoes: it.observacoes || '',
+            notaInterna: (it as any).nota_interna || '',
             dimensaoLargura: largura,
             dimensaoProfundidade: profundidade,
             profundidadeAberto: profundidadeAberto,
@@ -233,15 +247,17 @@ export function ModalFichaTecnica({
 
       for (let i = 0; i < itens.length; i++) {
         const item = itens[i];
+        const nomeLimpo = item.descricao.trim() || 'Produto sem descrição';
         // Monta a string unificada de dimensões
-        const larguraClean = item.dimensaoLargura.trim();
-        const profClean = item.dimensaoProfundidade.trim();
+        const dimensoesFormatadas = formatDimensoes(item.dimensaoLargura, item.dimensaoProfundidade);
         const profAbertoClean = item.profundidadeAberto?.trim() || '';
-        const dimensoesFormatadas = [larguraClean, profClean].filter(Boolean).join(' × ');
 
         const { error } = await supabase
           .from('pedido_itens')
           .update({
+            descricao: nomeLimpo,
+            tipo_sofa: nomeLimpo,
+            nota_interna: item.notaInterna?.trim() || null,
             dimensoes: dimensoesFormatadas || null,
             profundidade_aberto: profAbertoClean || null,
             tecido: item.tecido || '',
@@ -254,12 +270,22 @@ export function ModalFichaTecnica({
 
         if (error) throw error;
 
+        // Salvar combinação única (Nome + Tecido + Tamanho) no catálogo quando todos os 3 estiverem preenchidos
+        await produtosCatalogoService.saveCombinationIfComplete({
+          nome: nomeLimpo,
+          tecido: item.tecido,
+          tamanho: dimensoesFormatadas,
+          profundidadeAberto: profAbertoClean,
+        });
+
         // Se for o primeiro item, sincroniza no pedido para relatórios/visões legadas
         if (i === 0) {
           try {
             await supabase
               .from('pedidos')
               .update({
+                descricao_sofa: nomeLimpo,
+                tipo_sofa: nomeLimpo,
                 dimensoes: dimensoesFormatadas || null,
                 profundidade_aberto: profAbertoClean || null,
                 tecido: item.tecido || null,
@@ -350,32 +376,96 @@ export function ModalFichaTecnica({
               {/* Lista de Itens para Especificação Técnica */}
               <div className="space-y-6">
                 {itens.map((item, idx) => {
-                  const preenchido = !!(item.tecido && item.tipoPe && item.espuma && item.braco && (item.dimensaoLargura || item.dimensaoProfundidade));
+                  const preenchido = !!(
+                    item.descricao.trim() &&
+                    item.tecido &&
+                    item.tipoPe &&
+                    item.espuma &&
+                    item.braco &&
+                    (item.dimensaoLargura || item.dimensaoProfundidade)
+                  );
+                  const comboCatalogoCompleta = !!(
+                    item.descricao.trim() &&
+                    item.tecido.trim() &&
+                    formatDimensoes(item.dimensaoLargura, item.dimensaoProfundidade)
+                  );
                   return (
                     <div
                       key={item.id}
                       className="rounded-xl border border-border/80 bg-card p-4 sm:p-5 shadow-xs space-y-4 transition-all"
                     >
-                      {/* Título do Item */}
-                      <div className="flex items-center justify-between border-b pb-3">
-                        <div className="flex items-center gap-2">
-                          <span className="flex items-center justify-center w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold">
-                            {idx + 1}
-                          </span>
-                          <span className="font-semibold text-sm sm:text-base">
-                            {item.descricao}
-                          </span>
+                      {/* Título do Item + Edição do Nome do Produto com Catálogo */}
+                      <div className="space-y-3 border-b pb-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="flex items-center justify-center w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-bold">
+                              {idx + 1}
+                            </span>
+                            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                              Produto #{idx + 1}
+                            </span>
+                          </div>
+                          {preenchido ? (
+                            <Badge className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 text-xs gap-1">
+                              <CheckCircle2 className="w-3 h-3" /> Ficha Completa
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20 text-xs gap-1">
+                              <AlertCircle className="w-3 h-3" /> Pendente
+                            </Badge>
+                          )}
                         </div>
-                        {preenchido ? (
-                          <Badge className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 text-xs gap-1">
-                            <CheckCircle2 className="w-3 h-3" /> Ficha Completa
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20 text-xs gap-1">
-                            <AlertCircle className="w-3 h-3" /> Pendente
-                          </Badge>
-                        )}
+
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <Label className="text-xs font-medium">Qual é o produto? (busca no catálogo ou digite)</Label>
+                            {comboCatalogoCompleta ? (
+                              <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-[10px] font-semibold">
+                                ✓ Nome + Tecido + Tamanho — salva no catálogo
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" className="text-[10px] text-muted-foreground font-normal">
+                                Preencha Nome + Tecido + Tamanho para salvar combinação
+                              </Badge>
+                            )}
+                          </div>
+                          <ProdutoCatalogoAutocomplete
+                            value={item.descricao}
+                            onChange={(val) => updateItemField(item.id, 'descricao', val)}
+                            onSelectCombination={(combo) => {
+                              const { largura, profundidade } = parseDimensoes(combo.tamanho);
+                              setItens((prev) =>
+                                prev.map((it) =>
+                                  it.id === item.id
+                                    ? {
+                                        ...it,
+                                        descricao: combo.nome,
+                                        tecido: combo.tecido,
+                                        dimensaoLargura: largura,
+                                        dimensaoProfundidade: profundidade,
+                                        profundidadeAberto: combo.profundidade_aberto || it.profundidadeAberto,
+                                      }
+                                    : it
+                                )
+                              );
+                            }}
+                            catalogoItems={catalogoProdutos}
+                            placeholder="Ex: Sofá Cama Bira, Sofá Luna..."
+                            className="h-9 text-sm font-semibold"
+                          />
+                        </div>
                       </div>
+
+                      {/* Anotação Interna (não sai nos PDFs) */}
+                      {item.notaInterna && (
+                        <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs space-y-1">
+                          <span className="font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5 uppercase tracking-wider text-[11px]">
+                            <Lock className="w-3.5 h-3.5" />
+                            Anotação Interna da Venda (não vai para PDFs):
+                          </span>
+                          <p className="text-foreground whitespace-pre-wrap leading-snug">{item.notaInterna}</p>
+                        </div>
+                      )}
 
                       {/* Observações / Fotos do Item da Venda */}
                       {(item.observacoes || item.fotos.length > 0) && (

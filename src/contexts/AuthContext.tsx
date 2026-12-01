@@ -3,12 +3,15 @@ import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 
+export type UserRole = 'admin' | 'gerente' | 'funcionario' | 'fabrica';
+
 interface Profile {
   id: string;
   user_id: string;
   nome_completo: string;
   tipo: 'admin' | 'funcionario';
-  role: 'admin' | 'gerente' | 'funcionario';
+  role: UserRole;
+  cargo_display?: string;
   store: 'loja_1' | 'loja_2' | 'loja_3' | 'todas';
   stores?: string[];
   sector: 'geral' | 'marcenaria' | 'corte_costura' | 'espuma' | 'bancada' | 'tecido';
@@ -24,6 +27,8 @@ interface AuthContextType {
   isAdmin: boolean;
   isGerente: boolean;
   isFuncionario: boolean;
+  isFabrica: boolean;
+  canViewAllStores: boolean;
   userStore: 'loja_1' | 'loja_2' | 'loja_3' | 'todas' | null;
   userStores: string[];
   selectedStore: 'loja_1' | 'loja_2' | 'loja_3' | 'todas';
@@ -54,9 +59,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isAdmin = profile?.role === 'admin' || profile?.tipo === 'admin';
   const isGerente = profile?.role === 'gerente';
   const isFuncionario = profile?.role === 'funcionario';
+  const isFabrica = profile?.role === 'fabrica';
+  const canViewAllStores = isAdmin || isFabrica;
   const userStore = profile?.store || null;
 
-  // Lista de lojas autorizadas para o usuário logado
+  // Lista de lojas autorizadas para o usuário logado (lojas vinculadas ao cadastro)
   const userStores = React.useMemo(() => {
     if (isAdmin) return ['loja_1', 'loja_2', 'loja_3'];
     if (Array.isArray(profile?.stores) && profile.stores.length > 0) {
@@ -71,7 +78,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [isAdmin, profile?.stores, profile?.store]);
 
   const handleSetSelectedStore = (store: 'loja_1' | 'loja_2' | 'loja_3' | 'todas') => {
-    if (isAdmin || store === 'todas' || userStores.includes(store)) {
+    if (canViewAllStores || store === 'todas' || userStores.includes(store)) {
       setSelectedStore(store);
     }
   };
@@ -89,7 +96,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const profileData = data as unknown as Profile;
       setProfile(profileData);
 
-      if (profileData.role === 'admin' || profileData.tipo === 'admin') {
+      if (profileData.role === 'admin' || profileData.tipo === 'admin' || profileData.role === 'fabrica') {
         setSelectedStore('todas');
       } else {
         const stores = Array.isArray(profileData.stores) && profileData.stores.length > 0
@@ -251,6 +258,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isAdmin,
     isGerente,
     isFuncionario,
+    isFabrica,
+    canViewAllStores,
     userStore,
     userStores,
     selectedStore,

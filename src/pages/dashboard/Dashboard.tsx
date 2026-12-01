@@ -6,6 +6,7 @@ import {
   Scissors,
   Shirt,
   ClipboardList,
+  ClipboardCheck,
   Eye,
   Edit,
   Calendar,
@@ -19,7 +20,8 @@ import {
   CheckSquare,
   Square,
   Trash2,
-  Tag
+  Tag,
+  MoreHorizontal
 } from 'lucide-react';
 import { User } from 'lucide-react';
 import DashboardLayout from '@/components/dashboard/DashboardLayout';
@@ -28,7 +30,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { usePedidos } from '@/hooks/usePedidos';
 import { usePDFGenerator } from '@/hooks/usePDFGenerator';
 import { producaoService, ItemProducao, StatusProducao } from '@/lib/supabase';
@@ -39,10 +48,12 @@ import ModalImpressaoDashboard from '@/components/dashboard/ModalImpressaoDashbo
 import { useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/hooks/use-toast';
 
 const Dashboard = () => {
   const { pedidos, apagarPedido } = usePedidos();
-  const { selectedStore, userStores, isAdmin, isGerente, isFuncionario } = useAuth();
+  const { toast } = useToast();
+  const { selectedStore, userStores, isAdmin, isGerente, isFuncionario, isFabrica, canViewAllStores } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const { printRef, printCurrentView, isPrinting, generatePedidoPDF, generatePedidoClientePDF } = usePDFGenerator();
@@ -63,6 +74,7 @@ const Dashboard = () => {
   // Estado do modal de Ficha Técnica rápida
   const [modalFichaAberta, setModalFichaAberta] = useState(false);
   const [pedidoFichaSelecionado, setPedidoFichaSelecionado] = useState<{ id: string; numero?: string | number } | null>(null);
+  const [observacaoModal, setObservacaoModal] = useState<{ titulo: string; texto: string } | null>(null);
 
   // Estado do modal de seleção de pedidos para PDF
   const [pdfModalAberto, setPdfModalAberto] = useState(false);
@@ -113,7 +125,7 @@ const Dashboard = () => {
       isOpen: true,
       url: null,
       title: 'Gerando Ordem de Serviço...',
-      fileName: 'Pedido.pdf',
+      fileName: 'Ordem de Serviço.pdf',
       isLoading: true,
     });
     try {
@@ -128,10 +140,20 @@ const Dashboard = () => {
         });
       } else {
         setPdfPreview(prev => ({ ...prev, isOpen: false, isLoading: false }));
+        toast({
+          title: 'Erro ao gerar Ordem de Serviço',
+          description: 'Não foi possível carregar os dados ou gerar o documento.',
+          variant: 'destructive',
+        });
       }
     } catch (err) {
       console.error('Erro ao gerar pré-visualização da OS:', err);
       setPdfPreview(prev => ({ ...prev, isOpen: false, isLoading: false }));
+      toast({
+        title: 'Erro ao gerar Ordem de Serviço',
+        description: 'Ocorreu um erro ao gerar a Ordem de Serviço.',
+        variant: 'destructive',
+      });
     }
   };
 
@@ -192,12 +214,12 @@ const Dashboard = () => {
 
   useEffect(() => {
     carregarDadosProducao();
-  }, [selectedStore, userStores, isAdmin]);
+  }, [selectedStore, userStores, canViewAllStores]);
 
   const carregarDadosProducao = async () => {
     try {
       setLoadingProducao(true);
-      const dados = await producaoService.getAll(selectedStore, isAdmin ? undefined : userStores);
+      const dados = await producaoService.getAll(selectedStore, canViewAllStores ? undefined : userStores);
       setItensProducao(dados);
       // Carregar itens de pedido (produtos) para expandir em 443, 443/2, etc
       const pedidoIds = Array.from(new Set((dados || []).map(d => d.pedido_id))).filter(Boolean) as string[];
@@ -295,7 +317,7 @@ const Dashboard = () => {
   // Helper para verificar se a Ficha Técnica de um item está pendente
   const isFichaPendente = (item?: any) => {
     if (!item) return false;
-    return !item.tecido || !item.tipo_pe || !item.espuma || !item.braco || !item.dimensoes;
+    return !item.descricao || !item.tecido || !item.tipo_pe || !item.espuma || !item.braco || !item.dimensoes;
   };
 
   // Função para determinar a cor de urgência
@@ -592,16 +614,16 @@ const Dashboard = () => {
 
               <button
                 onClick={() => setFiltroAtivo('ficha_pendente')}
-                className={`flex items-center space-x-1 p-1 rounded-md transition-all duration-200 hover:bg-amber-50 dark:hover:bg-amber-900/20 ${filtroAtivo === 'ficha_pendente' ? 'bg-amber-50 dark:bg-amber-900/20 ring-1 ring-amber-200 dark:ring-amber-800' : ''
+                className={`flex items-center space-x-1 p-1 rounded-md transition-all duration-200 hover:bg-red-50 dark:hover:bg-red-900/20 ${filtroAtivo === 'ficha_pendente' ? 'bg-red-50 dark:bg-red-900/20 ring-1 ring-red-200 dark:ring-red-800' : ''
                   }`}
                 title="Filtrar pedidos com Ficha Técnica pendente"
               >
-                <div className="p-1 bg-amber-100 dark:bg-amber-900/40 rounded-full">
-                  <Tag className="w-3 h-3 text-amber-600 dark:text-amber-400" />
+                <div className="p-1 bg-red-100 dark:bg-red-900/40 rounded-full">
+                  <ClipboardList className="w-3 h-3 text-red-600 dark:text-red-400" />
                 </div>
                 <div>
-                  <p className="text-xs text-amber-600 dark:text-amber-400 font-medium">Ficha Pendente</p>
-                  <p className="text-xs font-bold text-amber-700 dark:text-amber-300">{pedidosFichaPendente}</p>
+                  <p className="text-xs text-red-600 dark:text-red-400 font-medium">Ficha Pendente</p>
+                  <p className="text-xs font-bold text-red-700 dark:text-red-300">{pedidosFichaPendente}</p>
                 </div>
               </button>
             </div>
@@ -704,21 +726,22 @@ const Dashboard = () => {
                   {/* Cabeçalho da Tabela */}
                   <div className="overflow-x-auto max-h-[75vh] overflow-y-auto relative print:overflow-visible print:max-h-none">
                     {/* Header */}
-                    <div className="sticky top-0 z-10 bg-gray-50 dark:bg-muted/50 border-b border-gray-200 dark:border-border px-3 py-2 min-w-[1400px] shadow-sm print:static print:shadow-none">
-                      <div className="grid grid-cols-12 gap-4 text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wide">
-                        <div className="col-span-1">Nº Pedido</div>
-                        <div className="col-span-1">Tipo</div>
-                        <div className="col-span-1">Entrega</div>
-                        <div className="col-span-4 print:col-span-4">Detalhes</div>
-                        <div className="col-span-1">Pagamento</div>
-                        <div className="col-span-2 print:col-span-2">Status Produção</div>
-                        <div className="col-span-1 print-hide">Cliente</div>
-                        <div className="col-span-1 print-hide">Ações</div>
+                    <div className="sticky top-0 z-10 bg-gray-100/90 dark:bg-muted/70 border-b border-border px-2 py-2 min-w-[1160px] print:min-w-0 shadow-sm print:static print:shadow-none">
+                      <div className="grid grid-cols-[118px_minmax(175px,1.7fr)_110px_54px_minmax(180px,1.7fr)_minmax(115px,1fr)_188px_minmax(124px,1fr)_52px] print:grid-cols-[100px_1.5fr_100px_2fr_1fr_188px] items-center text-xs font-semibold text-gray-700 dark:text-gray-300 uppercase tracking-wide divide-x divide-border">
+                        <div className="px-2">Nº Pedido</div>
+                        <div className="px-2">Tipo</div>
+                        <div className="px-2">Entrega</div>
+                        <div className="px-1 text-center print-hide">Ficha</div>
+                        <div className="px-2">Detalhes</div>
+                        <div className="px-2">Pagamento</div>
+                        <div className="px-2">Status Produção</div>
+                        <div className="px-3 print-hide">Cliente</div>
+                        <div className="px-1 text-center print-hide">Ações</div>
                       </div>
                     </div>
 
                     {/* Conteúdo da Tabela */}
-                    <div className="divide-y divide-gray-200 dark:divide-border min-w-[1400px]">
+                    <div className="divide-y divide-border min-w-[1160px] print:min-w-0">
                       {linhasTabela.length === 0 ? (
                         <div className="text-center py-8 text-muted-foreground">
                           {filtroAtivo === 'todos'
@@ -728,38 +751,35 @@ const Dashboard = () => {
                         </div>
                       ) : (
                         linhasTabela.map(({ pedido, itensProducao, seq, itemId, item }, index, arr) => {
+                          const canViewOrderValues = !isFabrica || (!!pedido.loja && userStores.includes(pedido.loja));
                           return (
-                          <div data-print-chave={`${pedido.id}-${seq}`} key={itemId || `${pedido.id}-${seq}-${index}`} className={`relative px-3 py-1.5 hover:bg-gray-50 dark:hover:bg-muted/50 transition-colors ${(seq && seq > 1) ? 'bg-gray-100 dark:bg-muted' : 'bg-white dark:bg-card'} ${index !== arr.length - 1 ? 'border-b border-gray-200 dark:border-border' : ''}`}>
+                          <div
+                            data-print-chave={`${pedido.id}-${seq}`}
+                            key={itemId || `${pedido.id}-${seq}-${index}`}
+                            className={`relative px-2 py-2 hover:bg-muted/40 transition-colors ${
+                              (seq && seq > 1)
+                                ? 'bg-gray-100/90 dark:bg-muted/60'
+                                : index % 2 === 1
+                                  ? 'bg-muted/20 dark:bg-card/80'
+                                  : 'bg-white dark:bg-card'
+                            } ${index !== arr.length - 1 ? 'border-b border-border' : ''}`}
+                          >
                             {/* Barra de urgência na lateral esquerda */}
                             <div className={`absolute left-0 top-0 bottom-0 w-1 ${getCorUrgencia(pedido.data_previsao_entrega)} ${(seq && seq > 1) ? 'opacity-70' : ''}`}></div>
 
-                            <div className="grid grid-cols-12 gap-3 items-center">
+                            <div className="grid grid-cols-[118px_minmax(175px,1.7fr)_110px_54px_minmax(180px,1.7fr)_minmax(115px,1fr)_188px_minmax(124px,1fr)_52px] print:grid-cols-[100px_1.5fr_100px_2fr_1fr_188px] items-center divide-x divide-border/80">
                               {/* Número do Pedido + indicador de mesmo pedido (sub-item) */}
-                              <div className="col-span-1">
-                                <div className="flex flex-col">
-                                  <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
+                              <div className="min-w-0 px-2">
+                                <div className="flex flex-col gap-1">
+                                  <div className="flex items-center space-x-1">
                                     {(seq && seq > 1) ? (
                                       <CornerDownRight className="w-4 h-4 text-primary shrink-0" />
                                     ) : (
                                       <Package className="w-4 h-4 text-primary shrink-0" />
                                     )}
-                                    <span className="font-semibold text-sm">#{String(pedido.numero_pedido).padStart(3, '0')}{seq && seq > 1 ? `/${seq}` : ''}</span>
-                                    {(!seq || seq === 1) && selectedStore === 'todas' && (
-                                      <span
-                                        className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-tight ${
-                                          pedido.loja === 'loja_3'
-                                            ? 'bg-purple-100 text-purple-800 border border-purple-200 dark:bg-purple-950 dark:text-purple-300 dark:border-purple-900'
-                                            : pedido.loja === 'loja_2'
-                                              ? 'bg-cyan-100 text-cyan-800 border border-cyan-200 dark:bg-cyan-950 dark:text-cyan-300 dark:border-cyan-900'
-                                              : 'bg-indigo-100 text-indigo-800 border border-indigo-200 dark:bg-indigo-950 dark:text-indigo-300 dark:border-indigo-900'
-                                        }`}
-                                        title={pedido.loja === 'loja_3' ? 'Loja Tamarineira' : pedido.loja === 'loja_2' ? 'Loja Boa Viagem' : 'Loja Aragão'}
-                                      >
-                                        {pedido.loja === 'loja_3' ? 'Tamarineira' : pedido.loja === 'loja_2' ? 'Boa Viagem' : 'Aragão'}
-                                      </span>
-                                    )}
+                                    <span className="font-semibold text-sm leading-tight">#{String(pedido.numero_pedido).padStart(3, '0')}{seq && seq > 1 ? `/${seq}` : ''}</span>
                                     {(!seq || seq === 1) && (
-                                      <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${
+                                      <span className={`text-[9px] px-1 py-0.5 rounded font-bold uppercase leading-none ${
                                         (pedido as any).tipo_pedido === 'orcamento' 
                                           ? 'bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-900' 
                                           : 'bg-emerald-100 text-emerald-800 border border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-900'
@@ -767,36 +787,57 @@ const Dashboard = () => {
                                         {(pedido as any).tipo_pedido === 'orcamento' ? 'ORÇ' : 'PED'}
                                       </span>
                                     )}
-                                    {(!seq || seq === 1) && isPedidoRecente(pedido.created_at) && (
-                                      <span
-                                        className="text-[9px] px-1.5 py-0.5 rounded font-semibold bg-blue-100 text-blue-800 border border-blue-200 dark:bg-blue-950 dark:text-blue-300 dark:border-blue-900 flex items-center gap-1 shadow-xs"
-                                        title="Pedido recente fixado no topo por 1 hora"
-                                      >
-                                        <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
-                                        Recente
-                                      </span>
-                                    )}
                                   </div>
+                                  {(!seq || seq === 1) && (selectedStore === 'todas' || isPedidoRecente(pedido.created_at)) && (
+                                    <div className="flex items-center gap-1 flex-wrap">
+                                      {selectedStore === 'todas' && (
+                                        <span
+                                          className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-tight leading-none ${
+                                            pedido.loja === 'loja_3'
+                                              ? 'bg-purple-100 text-purple-800 border border-purple-200 dark:bg-purple-950 dark:text-purple-300 dark:border-purple-900'
+                                              : pedido.loja === 'loja_2'
+                                                ? 'bg-cyan-100 text-cyan-800 border border-cyan-200 dark:bg-cyan-950 dark:text-cyan-300 dark:border-cyan-900'
+                                                : 'bg-indigo-100 text-indigo-800 border border-indigo-200 dark:bg-indigo-950 dark:text-indigo-300 dark:border-indigo-900'
+                                          }`}
+                                          title={pedido.loja === 'loja_3' ? 'Loja Tamarineira' : pedido.loja === 'loja_2' ? 'Loja Boa Viagem' : 'Loja Aragão'}
+                                        >
+                                          {pedido.loja === 'loja_3' ? 'Tamarineira' : pedido.loja === 'loja_2' ? 'Boa Viagem' : 'Aragão'}
+                                        </span>
+                                      )}
+                                      {isPedidoRecente(pedido.created_at) && (
+                                        <span
+                                          className="text-[9px] px-1.5 py-0.5 rounded font-semibold bg-blue-100 text-blue-800 border border-blue-200 dark:bg-blue-950 dark:text-blue-300 dark:border-blue-900 flex items-center gap-1 leading-none"
+                                          title="Pedido recente fixado no topo por 1 hora"
+                                        >
+                                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
+                                          Recente
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               </div>
 
-                              {/* Produto (Tipo de Sofá) - por item */}
-                              <div className="col-span-1 min-w-0">
-                                <span className="text-sm text-gray-900 dark:text-gray-100 block truncate" title={(item?.descricao || item?.tipo_sofa || pedido.tipo_sofa || 'N/A')}>
-                                  {item?.descricao || item?.tipo_sofa || pedido.tipo_sofa || 'N/A'}
+                              {/* Produto (Tipo de Sofá) - até 2 linhas */}
+                              <div className="min-w-0 px-2">
+                                <span
+                                  className={`text-sm leading-snug line-clamp-2 break-words ${(item?.descricao || item?.tipo_sofa || pedido.tipo_sofa) ? 'text-gray-900 dark:text-gray-100' : 'text-muted-foreground italic'}`}
+                                  title={(item?.descricao || item?.tipo_sofa || pedido.tipo_sofa || 'A definir na Ficha Técnica')}
+                                >
+                                  {item?.descricao || item?.tipo_sofa || pedido.tipo_sofa || 'A definir'}
                                 </span>
                               </div>
 
                               {/* Data de Entrega */}
-                              <div className="col-span-1">
-                                <div className="flex flex-col">
+                              <div className="min-w-0 px-2">
+                                <div className="flex flex-col leading-snug">
                                   <span className="text-sm text-gray-900 dark:text-gray-100">
                                     {pedido.data_previsao_entrega ?
                                       new Date(pedido.data_previsao_entrega).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) :
                                       'N/A'
                                     }
                                   </span>
-                                  <span className={`text-[11px] font-medium flex items-center gap-1 mt-0.5 ${calcularDiasRestantes(pedido.data_previsao_entrega) !== null && calcularDiasRestantes(pedido.data_previsao_entrega)! <= 2
+                                  <span className={`text-[11px] font-medium flex items-center gap-0.5 mt-0.5 truncate ${calcularDiasRestantes(pedido.data_previsao_entrega) !== null && calcularDiasRestantes(pedido.data_previsao_entrega)! <= 2
                                     ? 'text-red-600 dark:text-red-400 print:text-black print:font-bold'
                                     : calcularDiasRestantes(pedido.data_previsao_entrega) !== null && calcularDiasRestantes(pedido.data_previsao_entrega)! <= 5
                                       ? 'text-yellow-600 dark:text-yellow-400 print:text-black print:font-semibold'
@@ -810,40 +851,53 @@ const Dashboard = () => {
                                 </div>
                               </div>
 
-                              {/* Detalhes do Produto (reúne Espuma, Tecido, Tipo de Pé e Braço digitados à mão) */}
-                              <div className="col-span-4 print:col-span-4 min-w-0 flex items-center justify-between gap-2">
-                                <span className="text-sm text-gray-900 dark:text-gray-100 block truncate print:whitespace-normal print:break-words print:overflow-visible" title={getDetalhesProduto(item, pedido)}>
-                                  {getDetalhesProduto(item, pedido)}
-                                </span>
-                                {item && (
+                              {/* Coluna separada de Status da Ficha Técnica (ícone vermelho ou verde) */}
+                              <div className="px-1 flex items-center justify-center print-hide">
+                                {item ? (
                                   <button
                                     type="button"
                                     onClick={() => {
                                       setPedidoFichaSelecionado({ id: pedido.id, numero: pedido.numero_pedido });
                                       setModalFichaAberta(true);
                                     }}
-                                    className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-all cursor-pointer print:hidden ${
+                                    className={`inline-flex items-center justify-center w-7 h-7 rounded-full border transition-all cursor-pointer ${
                                       isFichaPendente(item)
-                                        ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/20'
-                                        : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20'
+                                        ? 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/35 hover:bg-red-500/25'
+                                        : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/35 hover:bg-emerald-500/25'
                                     }`}
-                                    title={isFichaPendente(item) ? "Ficha técnica pendente. Clique para preencher Pé, Tecido, Espuma, Braço e Dimensões" : "Ficha técnica completa. Clique para ver ou editar"}
+                                    aria-label={isFichaPendente(item) ? "Ficha técnica pendente" : "Ficha técnica cadastrada"}
+                                    title={isFichaPendente(item) ? "Falta cadastrar a Ficha Técnica — clique para preencher" : "Ficha Técnica cadastrada — clique para ver ou editar"}
                                   >
-                                    <Tag className="w-3 h-3" />
-                                    <span>{isFichaPendente(item) ? 'Ficha Pendente' : 'Ficha OK'}</span>
+                                    {isFichaPendente(item) ? (
+                                      <ClipboardList className="w-4 h-4" />
+                                    ) : (
+                                      <ClipboardCheck className="w-4 h-4" />
+                                    )}
                                   </button>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">—</span>
                                 )}
                               </div>
 
-                              {/* Forma de Pagamento */}
-                              <div className="col-span-1 min-w-0">
-                                <span className="text-sm text-gray-900 dark:text-gray-100 block truncate" title={pedido.forma_pagamento || 'N/A'}>
-                                  {pedido.forma_pagamento || 'N/A'}
+                              {/* Detalhes do Produto - até 2 linhas */}
+                              <div className="min-w-0 px-2">
+                                <span className="text-sm leading-snug text-gray-900 dark:text-gray-100 line-clamp-2 break-words print:line-clamp-none print:whitespace-normal print:overflow-visible" title={getDetalhesProduto(item, pedido)}>
+                                  {getDetalhesProduto(item, pedido)}
+                                </span>
+                              </div>
+
+                              {/* Forma de Pagamento - até 2 linhas (oculto para Fábrica quando pedido é de outra loja) */}
+                              <div className="min-w-0 px-2">
+                                <span
+                                  className={`text-sm leading-snug line-clamp-2 break-words ${canViewOrderValues ? 'text-gray-900 dark:text-gray-100' : 'text-muted-foreground'}`}
+                                  title={canViewOrderValues ? (pedido.forma_pagamento || 'N/A') : 'Restrito à loja do pedido'}
+                                >
+                                  {canViewOrderValues ? (pedido.forma_pagamento || 'N/A') : '—'}
                                 </span>
                               </div>
 
                               {/* Status de Produção (por produto) */}
-                              <div className="col-span-2 print:col-span-2">
+                              <div className="min-w-0 px-2">
                                 <div className="flex items-center space-x-1.5">
                                   {(itensProducao || [])
                                     .filter((ip) => {
@@ -857,10 +911,10 @@ const Dashboard = () => {
                                       const currentStatus = item.status || 'pendente';
 
                                       return (
-                                        <div key={item.id} className="flex items-center space-x-0.5 px-1 py-1" title={`${getEtapaLabel(item.etapa)}: ${getStatusText(currentStatus)}`}>
-                                          <IconComponent className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400" />
+                                        <div key={item.id} className="flex items-center space-x-0.5 px-0.5 py-1" title={`${getEtapaLabel(item.etapa)}: ${getStatusText(currentStatus)}`}>
+                                          <IconComponent className="w-3.5 h-3.5 text-gray-500 dark:text-gray-400 shrink-0" />
                                           <div
-                                            className={`w-2 h-2 rounded-full shadow-sm print:border print:border-black ${currentStatus === 'pendente' ? 'bg-red-500' :
+                                            className={`w-2 h-2 rounded-full shadow-sm shrink-0 print:border print:border-black ${currentStatus === 'pendente' ? 'bg-red-500' :
                                               currentStatus === 'iniciado' ? 'bg-yellow-500' :
                                                 currentStatus === 'supervisao' ? 'bg-blue-500' :
                                                   currentStatus === 'finalizado' ? 'bg-green-500' :
@@ -873,15 +927,15 @@ const Dashboard = () => {
                                 </div>
                               </div>
 
-                              {/* Cliente (oculto na impressão) */}
-                              <div className="col-span-1 print-hide flex items-center">
+                              {/* Cliente - até 2 linhas (oculto na impressão) */}
+                              <div className="print-hide flex items-center min-w-0 px-3">
                                 <Dialog>
                                     <DialogTrigger asChild>
                                       <button
-                                        className="text-xs text-gray-700 dark:text-gray-300 hover:text-blue-600 transition-colors truncate max-w-[90px] font-medium text-left"
+                                        className="text-sm leading-snug text-gray-700 dark:text-gray-300 hover:text-blue-600 transition-colors line-clamp-2 break-words font-medium text-left"
                                         title={pedido.cliente_nome || 'Detalhes do Cliente'}
                                       >
-                                        {pedido.cliente_nome ? pedido.cliente_nome.split(' ')[0] : 'Cliente'}
+                                        {pedido.cliente_nome || 'Cliente'}
                                       </button>
                                     </DialogTrigger>
                                     <DialogContent className="max-w-md">
@@ -913,109 +967,125 @@ const Dashboard = () => {
                                   </Dialog>
                                 </div>
 
-                              {/* Ações (oculto na impressão) */}
-                              <div className="col-span-1 print-hide min-w-[130px]">
-                                <div className="flex items-center space-x-1">
-                                    {/* Ícone para fotos */}
-                                    <button
-                                      className="p-2 -m-2 text-gray-400 hover:text-blue-600 transition-colors"
-                                      title="Ver fotos do pedido"
-                                      onClick={() => setPedidoPhotosModal({ isOpen: true, pedidoId: pedido.id, pedidoItemId: item?.id ?? null })}
+                              {/* Ações (menu único consolidado, oculto na impressão) */}
+                              <div className="print-hide flex items-center justify-center px-1">
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="icon"
+                                      className="h-8 w-8 rounded-lg border-border/70 bg-background/80 hover:bg-muted text-muted-foreground hover:text-foreground"
+                                      title="Abrir menu de ações"
+                                      aria-label="Abrir ações do pedido"
                                     >
-                                      <Camera className="w-5 h-5 md:w-4 md:h-4" />
-                                    </button>
+                                      <MoreHorizontal className="w-4 h-4" />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="w-52">
+                                    <DropdownMenuLabel className="text-[11px] text-muted-foreground font-semibold uppercase tracking-wider">
+                                      Pedido #{String(pedido.numero_pedido).padStart(3, '0')}{seq && seq > 1 ? `/${seq}` : ''}
+                                    </DropdownMenuLabel>
+                                    <DropdownMenuSeparator />
 
-                                    {/* Menu para gerar PDF (duas opções) */}
-                                    <DropdownMenu>
-                                      <DropdownMenuTrigger asChild>
-                                        <button
-                                          className="p-2 -m-2 text-gray-400 hover:text-red-600 transition-colors"
-                                          title="Gerar PDF"
-                                        >
-                                          <FileText className="w-5 h-5 md:w-4 md:h-4" />
-                                        </button>
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent align="end">
-                                        <DropdownMenuItem onClick={() => handlePreviewOS(pedido.id)}>
-                                          Ordem de Serviço
-                                        </DropdownMenuItem>
-                                        <DropdownMenuItem onClick={() => handlePreviewCliente(pedido.id, false)}>
-                                          Pedido do Cliente
-                                        </DropdownMenuItem>
-                                        <DropdownMenuItem onClick={() => handlePreviewCliente(pedido.id, true)}>
-                                          Orçamento
-                                        </DropdownMenuItem>
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
-
-                                    {/* Ícone para editar pedido */}
-                                    {(isAdmin || isGerente || isFuncionario) && (
-                                      <button
-                                        className="p-2 -m-2 text-gray-400 hover:text-gray-600 transition-colors"
-                                        title="Editar pedido"
-                                        onClick={() => navigate(`/dashboard/editar-pedido/${pedido.id}`)}
+                                    {canViewOrderValues && (
+                                      <DropdownMenuItem
+                                        onClick={() => setPedidoPhotosModal({ isOpen: true, pedidoId: pedido.id, pedidoItemId: item?.id ?? null })}
+                                        className="gap-2 cursor-pointer"
                                       >
-                                        <Edit className="w-5 h-5 md:w-4 md:h-4" />
-                                      </button>
+                                        <Camera className="w-4 h-4 text-blue-500" />
+                                        <span>Fotos e Detalhes</span>
+                                      </DropdownMenuItem>
                                     )}
 
-                                    {/* Ícone para abrir Ficha Técnica */}
-                                    <button
-                                      className={`p-2 -m-2 transition-colors ${item && isFichaPendente(item) ? 'text-amber-500 hover:text-amber-600' : 'text-gray-400 hover:text-primary'}`}
-                                      title={item && isFichaPendente(item) ? "Preencher Ficha Técnica (Pendente)" : "Ver / Editar Ficha Técnica"}
+                                    <DropdownMenuItem
                                       onClick={() => {
                                         setPedidoFichaSelecionado({ id: pedido.id, numero: pedido.numero_pedido });
                                         setModalFichaAberta(true);
                                       }}
+                                      className="gap-2 cursor-pointer"
                                     >
-                                      <Tag className="w-5 h-5 md:w-4 md:h-4" />
-                                    </button>
+                                      {item && isFichaPendente(item) ? (
+                                        <ClipboardList className="w-4 h-4 text-red-500" />
+                                      ) : (
+                                        <ClipboardCheck className="w-4 h-4 text-emerald-500" />
+                                      )}
+                                      <span>{item && isFichaPendente(item) ? 'Preencher Ficha Técnica' : 'Ver / Editar Ficha Técnica'}</span>
+                                    </DropdownMenuItem>
 
-                                    {/* Ícone para observações (prioriza observações do produto) */}
-                                    {(item?.observacoes || pedido.observacoes) && (
-                                      <Dialog>
-                                        <DialogTrigger asChild>
-                                          <button
-                                            className="p-2 -m-2 text-gray-400 hover:text-gray-600 transition-colors"
-                                            title={item?.observacoes || pedido.observacoes || ''}
-                                          >
-                                            <Eye className="w-5 h-5 md:w-4 md:h-4" />
-                                          </button>
-                                        </DialogTrigger>
-                                        <DialogContent>
-                                          <DialogHeader>
-                                            <DialogTitle>
-                                              {item?.observacoes ? `Observações - Produto #${String(pedido.numero_pedido).padStart(3, '0')}${seq && seq > 1 ? `/${seq}` : ''}` : `Observações - Pedido #${String(pedido.numero_pedido).padStart(3, '0')}`}
-                                            </DialogTitle>
-                                          </DialogHeader>
-                                          <div className="mt-4">
-                                            <p className="text-gray-700">{item?.observacoes || pedido.observacoes}</p>
-                                          </div>
-                                        </DialogContent>
-                                      </Dialog>
-                                    )}
-
-                                    {/* Ícone para horários */}
-                                    <button
-                                      className="p-2 -m-2 text-gray-400 hover:text-gray-600 transition-colors"
-                                      title="Ver horários de início e término"
-                                      onClick={() => setDatasVisiveis(prev => ({ ...prev, [pedido.id]: !prev[pedido.id] }))}
-                                    >
-                                      <Calendar className="w-5 h-5 md:w-4 md:h-4" />
-                                    </button>
-
-                                    {/* Botão de Excluir Pedido (Apenas Admin) */}
-                                    {isAdmin && (
-                                      <button
-                                        className="p-2 -m-2 text-gray-400 hover:text-red-600 transition-colors"
-                                        title="Apagar pedido"
-                                        onClick={() => setPedidoExcluir(pedido.id)}
+                                    {(isAdmin || isGerente || isFuncionario || (isFabrica && canViewOrderValues)) && (
+                                      <DropdownMenuItem
+                                        onClick={() => navigate(`/dashboard/editar-pedido/${pedido.id}`)}
+                                        className="gap-2 cursor-pointer"
                                       >
-                                        <Trash2 className="w-5 h-5 md:w-4 md:h-4" />
-                                      </button>
+                                        <Edit className="w-4 h-4 text-muted-foreground" />
+                                        <span>Editar Pedido</span>
+                                      </DropdownMenuItem>
                                     )}
-                                  </div>
-                                </div>
+
+                                    {(item?.observacoes || pedido.observacoes) && (
+                                      <DropdownMenuItem
+                                        onClick={() =>
+                                          setObservacaoModal({
+                                            titulo: item?.observacoes
+                                              ? `Observações - Produto #${String(pedido.numero_pedido).padStart(3, '0')}${seq && seq > 1 ? `/${seq}` : ''}`
+                                              : `Observações - Pedido #${String(pedido.numero_pedido).padStart(3, '0')}`,
+                                            texto: item?.observacoes || pedido.observacoes || '',
+                                          })
+                                        }
+                                        className="gap-2 cursor-pointer"
+                                      >
+                                        <Eye className="w-4 h-4 text-muted-foreground" />
+                                        <span>Ver Observações</span>
+                                      </DropdownMenuItem>
+                                    )}
+
+                                    <DropdownMenuItem
+                                      onClick={() => setDatasVisiveis(prev => ({ ...prev, [pedido.id]: !prev[pedido.id] }))}
+                                      className="gap-2 cursor-pointer"
+                                    >
+                                      <Calendar className="w-4 h-4 text-muted-foreground" />
+                                      <span>{datasVisiveis[pedido.id] ? 'Ocultar Horários' : 'Ver Horários'}</span>
+                                    </DropdownMenuItem>
+
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuLabel className="text-[10px] text-muted-foreground font-medium uppercase">
+                                      Gerar PDF
+                                    </DropdownMenuLabel>
+
+                                    <DropdownMenuItem onClick={() => handlePreviewOS(pedido.id)} className="gap-2 cursor-pointer">
+                                      <FileText className="w-4 h-4 text-red-500" />
+                                      <span>Ordem de Serviço</span>
+                                    </DropdownMenuItem>
+
+                                    {canViewOrderValues && (
+                                      <>
+                                        <DropdownMenuItem onClick={() => handlePreviewCliente(pedido.id, false)} className="gap-2 cursor-pointer">
+                                          <FileText className="w-4 h-4 text-emerald-500" />
+                                          <span>Pedido do Cliente</span>
+                                        </DropdownMenuItem>
+                                        <DropdownMenuItem onClick={() => handlePreviewCliente(pedido.id, true)} className="gap-2 cursor-pointer">
+                                          <FileText className="w-4 h-4 text-amber-500" />
+                                          <span>Orçamento</span>
+                                        </DropdownMenuItem>
+                                      </>
+                                    )}
+
+                                    {isAdmin && (
+                                      <>
+                                        <DropdownMenuSeparator />
+                                        <DropdownMenuItem
+                                          onClick={() => setPedidoExcluir(pedido.id)}
+                                          className="gap-2 cursor-pointer text-destructive focus:text-destructive focus:bg-destructive/10"
+                                        >
+                                          <Trash2 className="w-4 h-4" />
+                                          <span>Apagar Pedido</span>
+                                        </DropdownMenuItem>
+                                      </>
+                                    )}
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </div>
                             </div>
 
                             {/* Datas expandidas */}
@@ -1199,6 +1269,18 @@ const Dashboard = () => {
             >
               Cancelar (não imprimir agora)
             </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Observações */}
+      <Dialog open={!!observacaoModal} onOpenChange={(open) => !open && setObservacaoModal(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{observacaoModal?.titulo}</DialogTitle>
+          </DialogHeader>
+          <div className="mt-4">
+            <p className="text-sm text-foreground whitespace-pre-wrap">{observacaoModal?.texto}</p>
           </div>
         </DialogContent>
       </Dialog>

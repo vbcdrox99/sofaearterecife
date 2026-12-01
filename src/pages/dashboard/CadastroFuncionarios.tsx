@@ -56,6 +56,26 @@ interface EditEmployeeState {
   stores: string[];
 }
 
+async function extractFunctionErrorMessage(responseError: any, fallback: string): Promise<string> {
+  let rawMessage = responseError?.message || fallback;
+  try {
+    const ctx = responseError?.context;
+    if (ctx && typeof ctx.json === 'function') {
+      const body = await ctx.json();
+      if (body?.error) {
+        rawMessage = body.error;
+      }
+    }
+  } catch {
+    // mantém rawMessage caso o corpo não seja JSON
+  }
+
+  if (typeof rawMessage === 'string' && /already been registered|already exists/i.test(rawMessage)) {
+    return 'Este email já está cadastrado no sistema. Remova o usuário antigo na tabela abaixo antes de recadastrá-lo.';
+  }
+  return rawMessage || fallback;
+}
+
 export default function CadastroFuncionarios() {
   const [loading, setLoading] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -79,7 +99,7 @@ export default function CadastroFuncionarios() {
       const { data, error } = await supabase
         .from('profiles' as any)
         .select('*')
-        .in('role', ['funcionario', 'gerente'])
+        .in('role', ['funcionario', 'gerente', 'fabrica'])
         .order('nome_completo');
 
       if (error) throw error;
@@ -98,7 +118,7 @@ export default function CadastroFuncionarios() {
       });
 
       if (response.error) {
-        throw new Error(response.error.message || "Erro desconhecido ao remover usuário");
+        throw new Error(await extractFunctionErrorMessage(response.error, "Erro desconhecido ao remover usuário"));
       }
     },
     onSuccess: () => {
@@ -191,7 +211,7 @@ export default function CadastroFuncionarios() {
       });
 
       if (response.error) {
-        throw new Error(response.error.message || "Erro desconhecido ao criar usuário");
+        throw new Error(await extractFunctionErrorMessage(response.error, "Erro desconhecido ao criar usuário"));
       }
 
       const lojasTexto = formData.stores.length === 3
@@ -275,7 +295,7 @@ export default function CadastroFuncionarios() {
         .from('profiles' as any)
         .update({
           role: editingEmployee.role,
-          tipo: editingEmployee.role === 'gerente' ? 'gerente' : 'funcionario',
+          tipo: editingEmployee.role === 'admin' ? 'admin' : 'funcionario',
           stores: editingEmployee.stores,
           store: editingEmployee.stores[0] || 'loja_1',
         } as any)
@@ -340,7 +360,7 @@ export default function CadastroFuncionarios() {
               <CardTitle>Cadastro de Novos Colaboradores</CardTitle>
             </div>
             <CardDescription>
-              Crie contas para novos Gerentes ou Funcionários e defina exatamente a quais lojas cada um terá acesso.
+              Crie contas para novos Gerentes, Fábrica ou Funcionários e defina a quais lojas cada um estará vinculado.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -396,6 +416,7 @@ export default function CadastroFuncionarios() {
                     <SelectContent>
                       <SelectItem value="funcionario">Funcionário</SelectItem>
                       <SelectItem value="gerente">Gerente</SelectItem>
+                      <SelectItem value="fabrica">Fábrica</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -493,9 +514,16 @@ export default function CadastroFuncionarios() {
                         <TableCell className="font-medium">{employee.nome_completo}</TableCell>
                         <TableCell className="text-muted-foreground">{employee.email || '—'}</TableCell>
                         <TableCell>
-                          <Badge variant={employee.role === 'gerente' ? 'default' : 'secondary'} className="capitalize">
-                            {employee.role}
-                          </Badge>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <Badge variant={employee.role === 'gerente' ? 'default' : employee.role === 'fabrica' ? 'outline' : 'secondary'} className="capitalize">
+                              {employee.role === 'fabrica' ? 'Fábrica' : employee.role === 'funcionario' ? 'Funcionário' : employee.role}
+                            </Badge>
+                            {(employee as any).cargo_display && (
+                              <Badge variant="outline" className="text-[10px] text-muted-foreground border-primary/30 text-primary">
+                                Exibe: {(employee as any).cargo_display}
+                              </Badge>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell>
                           {renderStoreBadges(employee)}
@@ -589,6 +617,7 @@ export default function CadastroFuncionarios() {
                   <SelectContent>
                     <SelectItem value="funcionario">Funcionário</SelectItem>
                     <SelectItem value="gerente">Gerente</SelectItem>
+                    <SelectItem value="fabrica">Fábrica</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

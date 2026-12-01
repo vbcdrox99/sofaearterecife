@@ -49,7 +49,7 @@ export const usePedidos = () => {
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
-  const { selectedStore, userStores, isAdmin } = useAuth();
+  const { selectedStore, userStores, canViewAllStores } = useAuth();
 
   const fetchPedidos = async () => {
     try {
@@ -60,7 +60,7 @@ export const usePedidos = () => {
 
       if (selectedStore && selectedStore !== 'todas') {
         query = query.eq('loja', selectedStore);
-      } else if (!isAdmin && userStores && userStores.length > 0) {
+      } else if (!canViewAllStores && userStores && userStores.length > 0) {
         query = query.in('loja', userStores);
       }
 
@@ -82,7 +82,7 @@ export const usePedidos = () => {
 
   useEffect(() => {
     fetchPedidos();
-  }, [selectedStore, userStores, isAdmin]);
+  }, [selectedStore, userStores, canViewAllStores]);
 
   const criarPedido = async (dadosPedido: NovoPedidoData) => {
     try {

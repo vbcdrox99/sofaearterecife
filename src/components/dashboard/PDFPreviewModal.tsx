@@ -11,8 +11,7 @@ import {
   Printer,
   ExternalLink,
   FileText,
-  Loader2,
-  X
+  Loader2
 } from 'lucide-react';
 
 interface PDFPreviewModalProps {
@@ -73,7 +72,7 @@ export const PDFPreviewModal: React.FC<PDFPreviewModalProps> = ({
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-w-5xl w-[96vw] h-[92vh] max-h-[92vh] p-0 flex flex-col gap-0 overflow-hidden bg-background">
         {/* Header com ações */}
-        <DialogHeader className="px-5 py-3 border-b flex-row items-center justify-between space-y-0 bg-muted/30">
+        <DialogHeader className="px-5 py-3 pr-12 border-b flex-row items-center justify-between space-y-0 bg-muted/30">
           <div className="flex items-center space-x-3 min-w-0 pr-2">
             <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0">
               <FileText className="w-5 h-5" />
@@ -129,18 +128,6 @@ export const PDFPreviewModal: React.FC<PDFPreviewModalProps> = ({
             >
               <Download className="w-3.5 h-3.5" />
               <span>Baixar PDF</span>
-            </Button>
-
-            {/* Botão Fechar */}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onClose}
-              className="h-9 w-9 text-muted-foreground hover:text-foreground"
-              title="Fechar"
-            >
-              <X className="w-4 h-4" />
             </Button>
           </div>
         </DialogHeader>

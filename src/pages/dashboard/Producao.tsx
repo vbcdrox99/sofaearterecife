@@ -16,7 +16,7 @@ import { useAuth } from '@/contexts/AuthContext';
 
 const Producao = () => {
   const { toast } = useToast();
-  const { selectedStore, userStores, isAdmin } = useAuth();
+  const { selectedStore, userStores, canViewAllStores } = useAuth();
   const [itensProducao, setItensProducao] = useState<ItemProducao[]>([]);
   const [pedidoItens, setPedidoItens] = useState<any[]>([]);
   const [abaAtiva, setAbaAtiva] = useState('marcenaria');
@@ -32,17 +32,17 @@ const Producao = () => {
 
   const isFichaPendente = (item?: any) => {
     if (!item) return false;
-    return !item.tecido || !item.tipo_pe || !item.espuma || !item.braco || !item.dimensoes;
+    return !item.descricao || !item.tecido || !item.tipo_pe || !item.espuma || !item.braco || !item.dimensoes;
   };
 
   useEffect(() => {
     carregarItensProducao();
-  }, [abaAtiva, selectedStore, userStores, isAdmin]);
+  }, [abaAtiva, selectedStore, userStores, canViewAllStores]);
 
   const carregarItensProducao = async () => {
     try {
       setCarregando(true);
-      const dados = await producaoService.getByEtapa(abaAtiva as ItemProducao['etapa'], selectedStore, isAdmin ? undefined : userStores);
+      const dados = await producaoService.getByEtapa(abaAtiva as ItemProducao['etapa'], selectedStore, canViewAllStores ? undefined : userStores);
       const dadosOrdenados = [...dados].sort((a, b) => {
         const diasA = calcularDiasRestantes(a.pedidos?.data_previsao_entrega);
         const diasB = calcularDiasRestantes(b.pedidos?.data_previsao_entrega);
@@ -408,7 +408,7 @@ const Producao = () => {
                         {/* Linha 2: Produto e Serviço (Destaque) */}
                         <div className="mb-4">
                           <h3 className="text-xl md:text-2xl font-black text-gray-800 dark:text-gray-100 uppercase">
-                            {pedidoItem?.descricao || pedidoItem?.tipo_sofa || item.pedidos?.tipo_sofa || 'Produto N/A'}
+                            {pedidoItem?.descricao || pedidoItem?.tipo_sofa || item.pedidos?.tipo_sofa || 'Produto (a definir na Ficha Técnica)'}
                           </h3>
                           <p className="text-sm text-gray-500 font-bold uppercase mt-1">
                             Serviço: <span className="text-gray-800 dark:text-gray-200">{pedidoItem?.tipo_servico || item.pedidos?.tipo_servico || 'N/A'}</span>

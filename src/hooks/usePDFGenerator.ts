@@ -342,10 +342,11 @@ export const usePDFGenerator = () => {
           (it.descricao || it.tipo_sofa || '').trim(),
           (it.tipo_servico || '').trim()
         ].filter(Boolean);
-        const descricao = partesDescricao.length > 0 ? partesDescricao.join(' - ') : (pedido.descricao_sofa || 'Produto');
+        const temNomeExplicito = Boolean((it.descricao || it.tipo_sofa || '').trim());
+        const descricao = partesDescricao.length > 0 ? partesDescricao.join(' - ') : ((it.observacoes || '').trim() || pedido.descricao_sofa || 'Produto');
 
         const detalhes = [
-          it.observacoes ? safe(it.observacoes) : '',
+          temNomeExplicito && it.observacoes ? safe(it.observacoes) : '',
           it.cor ? `Cor: ${it.cor}` : '',
           it.tecido ? `Tecido: ${it.tecido}${(it as any).metragem_tecido ? ` (${(it as any).metragem_tecido})` : ''}` : '',
           it.espuma ? `Espuma: ${it.espuma}` : '',
@@ -931,7 +932,7 @@ export const usePDFGenerator = () => {
               pdf.setTextColor(100);
               pdf.text(dateStr, x + 2, y + cellH + 4);
             }
-          } catch { }
+          } catch { /* ignore invalid date */ }
 
           colIndex++;
           if (colIndex >= cols) {
@@ -1020,12 +1021,11 @@ export const usePDFGenerator = () => {
       const anoAtual = new Date().getFullYear();
 
       // Mapear fotos por item ANTES de montar produtosHTML
+      const fotosPedido = (anexos || []).filter((a: any) => a.descricao === 'foto_pedido');
       const fotosPorItem: Record<string, any[]> = {};
-      (anexos || []).forEach((a: any) => {
-        if (a.descricao === 'foto_pedido') {
-          const key = a.pedido_item_id || 'sem_item';
-          (fotosPorItem[key] ||= []).push(a);
-        }
+      (fotosPedido || []).forEach((f: any) => {
+        const chave = f.pedido_item_id ? String(f.pedido_item_id) : 'sem_item';
+        (fotosPorItem[chave] ||= []).push(f);
       });
       const usedPhotoIds: string[] = [];
 
@@ -1048,10 +1048,11 @@ export const usePDFGenerator = () => {
           (it.descricao || it.tipo_sofa || '').trim(),
           (it.tipo_servico || '').trim()
         ].filter(Boolean);
-        const descricao = partesDescricao.length > 0 ? partesDescricao.join(' - ') : (pedido.descricao_sofa || 'Produto');
+        const temNomeExplicito = Boolean((it.descricao || it.tipo_sofa || '').trim());
+        const descricao = partesDescricao.length > 0 ? partesDescricao.join(' - ') : ((it.observacoes || '').trim() || pedido.descricao_sofa || 'Produto');
 
         const detalhes = [
-          it.observacoes ? safe(it.observacoes) : '',
+          temNomeExplicito && it.observacoes ? safe(it.observacoes) : '',
           it.cor ? `Cor: ${it.cor}` : '',
           it.tecido ? `Tecido: ${it.tecido}${(it as any).metragem_tecido ? ` (${(it as any).metragem_tecido})` : ''}` : '',
           it.espuma ? `Espuma: ${it.espuma}` : '',
@@ -1104,8 +1105,7 @@ export const usePDFGenerator = () => {
         Declaro que o ITEM É FUNCIONAL e não apresenta vício aparente.
       `;
 
-      // Apenas manter a lista de fotos; mapeamento já foi movido para cima
-      const fotosPedido = (anexos || []).filter((a: any) => a.descricao === 'foto_pedido');
+      // fotosPedido já declarada acima
 
       // Configuração baseada na loja
       const isTamarineira = pedido.loja === 'loja_3';
@@ -1577,7 +1577,7 @@ export const usePDFGenerator = () => {
               pdf.setTextColor(100);
               pdf.text(dateStr, x + 2, y + cellH + 4);
             }
-          } catch { }
+          } catch { /* ignore invalid date */ }
 
           colIndex++;
           if (colIndex >= cols) {
@@ -1605,7 +1605,7 @@ export const usePDFGenerator = () => {
         currentYPhotos = await addPhotosSection('Fotos de controle', fotosControle, currentYPhotos);
       }
 
-      const fileName = `Pedido #${numero}.pdf`;
+      const fileName = `Ordem de Serviço #${numero}.pdf`;
       const blob = pdf.output('blob');
       const blobUrl = URL.createObjectURL(blob);
       if (autoDownload) {

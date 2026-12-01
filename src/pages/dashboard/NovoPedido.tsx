@@ -22,7 +22,8 @@ import {
   Info,
   Clock,
   RotateCw,
-  Tag
+  Tag,
+  Lock
 } from 'lucide-react';
 import { format, parse, isValid, addDays } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -33,6 +34,10 @@ import { ClienteSelector, Cliente } from '@/components/dashboard/ClienteSelector
 import { VendedorSelector, Vendedor } from '@/components/dashboard/VendedorSelector';
 import DiscountInput from '@/components/dashboard/DiscountInput';
 import ModalFichaTecnica from '@/components/dashboard/ModalFichaTecnica';
+import {
+  parseDimensoes,
+  formatDimensoes,
+} from '@/services/produtosCatalogoService';
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -66,7 +71,8 @@ const RequiredLabel = ({ children, htmlFor, className }: { children: React.React
 export interface ProdutoItem {
   id?: string;
   descricao: string; // "Qual é o produto?"
-  detalhes: string; // "Detalhes"
+  detalhes: string; // "Detalhes" (vai para PDFs)
+  notaInterna?: string; // Controle interno (NÃO vai para PDFs)
   precoUnitario: string; // "Valor unitário"
   quantidade: number; // "Quantidade"
   descontoTipo: 'percentage' | 'fixed';
@@ -80,12 +86,15 @@ export interface ProdutoItem {
   espuma?: string;
   braco?: string;
   dimensoes?: string;
+  dimensaoLargura?: string;
+  dimensaoProfundidade?: string;
   profundidadeAberto?: string;
 }
 
 const defaultProdutoItem: ProdutoItem = {
   descricao: '',
   detalhes: '',
+  notaInterna: '',
   precoUnitario: '',
   quantidade: 1,
   descontoTipo: 'percentage',
@@ -99,6 +108,8 @@ const defaultProdutoItem: ProdutoItem = {
   espuma: '',
   braco: '',
   dimensoes: '',
+  dimensaoLargura: '',
+  dimensaoProfundidade: '',
   profundidadeAberto: '',
 };
 
@@ -171,7 +182,7 @@ const NovoPedido = () => {
   const isEditMode = !!pedidoIdParam;
   const { toast } = useToast();
   const navigate = useNavigate();
-  const { user, selectedStore, isFuncionario, isAdmin, userStores } = useAuth();
+  const { user, profile, loading: authLoading, selectedStore, isFuncionario, isAdmin, isFabrica, userStores } = useAuth();
 
   const [isLoading, setIsLoading] = useState(false);
   const [lojaSelecionadaForm, setLojaSelecionadaForm] = useState<string>('loja_1');
@@ -206,12 +217,12 @@ const NovoPedido = () => {
   const [termoEntregaTexto, setTermoEntregaTexto] = useState<string>(TERMO_ENTREGA_PADRAO);
   const [termoEntregaExpandido, setTermoEntregaExpandido] = useState<boolean>(false);
 
-  const [infoPedidoExpandido, setInfoPedidoExpandido] = useState<boolean>(false);
+  const [infoPedidoExpandido, setInfoPedidoExpandido] = useState<boolean>(true);
   const [formaPagamentoExpandido, setFormaPagamentoExpandido] = useState<boolean>(false);
   const [fotosControleExpandido, setFotosControleExpandido] = useState<boolean>(false);
 
   // Controle de seções já visualizadas/abertas pelo menos uma vez
-  const [infoPedidoJaAberto, setInfoPedidoJaAberto] = useState<boolean>(false);
+  const [infoPedidoJaAberto, setInfoPedidoJaAberto] = useState<boolean>(true);
   const [garantiaJaAberta, setGarantiaJaAberta] = useState<boolean>(false);
   const [termoEntregaJaAberto, setTermoEntregaJaAberto] = useState<boolean>(false);
   const [formaPagamentoJaAberta, setFormaPagamentoJaAberta] = useState<boolean>(false);
@@ -262,15 +273,16 @@ const NovoPedido = () => {
   // Anexos originais em modo edição
   const [anexosOriginais, setAnexosOriginais] = useState<UploadedImage[]>([]);
 
-  // Sincronizar Loja
+  // Sincronizar Loja (apenas criação; Fábrica sempre cria nas lojas vinculadas ao seu cadastro)
   useEffect(() => {
-    if (selectedStore && selectedStore !== 'todas') {
+    if (isEditMode) return;
+    if (selectedStore && selectedStore !== 'todas' && (isAdmin || userStores.includes(selectedStore))) {
       setLojaSelecionadaForm(selectedStore);
     } else {
       const defaultStore = (userStores && userStores.length > 0) ? userStores[0] : 'loja_1';
       setLojaSelecionadaForm(defaultStore);
     }
-  }, [selectedStore, userStores]);
+  }, [isEditMode, selectedStore, userStores, isAdmin]);
 
   const [numeroPedidoEditadoManualmente, setNumeroPedidoEditadoManualmente] = useState(false);
   const [loadingNumeroPedido, setLoadingNumeroPedido] = useState(false);
@@ -299,7 +311,7 @@ const NovoPedido = () => {
   // Carregar dados se for modo edição
   useEffect(() => {
     const carregarPedido = async () => {
-      if (!isEditMode || !pedidoIdParam) return;
+      if (!isEditMode || !pedidoIdParam || authLoading || !profile) return;
       try {
         setIsLoading(true);
         const { data: pedido, error } = await supabase
@@ -309,6 +321,20 @@ const NovoPedido = () => {
           .single();
 
         if (error) throw error;
+
+        if (!isAdmin && pedido.loja && !userStores.includes(pedido.loja)) {
+          toast({
+            title: 'Acesso restrito',
+            description: 'Você não pode editar valores de pedidos de outra loja. Utilize a Ficha Técnica.',
+            variant: 'destructive',
+          });
+          navigate('/dashboard', { replace: true });
+          return;
+        }
+
+        if (pedido.loja) {
+          setLojaSelecionadaForm(pedido.loja);
+        }
 
         // Header
         setNumeroPedido(pedido.numero_pedido ? String(pedido.numero_pedido) : '');
@@ -423,10 +449,12 @@ const NovoPedido = () => {
         if (!itensErr && Array.isArray(itensDb) && itensDb.length > 0) {
           const produtosMapeados: ProdutoItem[] = itensDb.map(it => {
             const fotosDoItem = todosAnexos.filter((a: any) => a.pedidoItemId === it.id);
+            const { largura, profundidade } = parseDimensoes(it.dimensoes);
             return {
               id: it.id,
               descricao: it.descricao || '',
-              detalhes: it.observacoes || (it.dimensoes ? `Dimensões: ${it.dimensoes}` : ''),
+              detalhes: it.observacoes || '',
+              notaInterna: (it as any).nota_interna || '',
               precoUnitario: it.preco_unitario != null ? String(it.preco_unitario) : '',
               quantidade: it.quantidade || 1,
               descontoTipo: (it.desconto_tipo as any) || 'percentage',
@@ -440,6 +468,8 @@ const NovoPedido = () => {
               espuma: it.espuma || '',
               braco: it.braco || '',
               dimensoes: it.dimensoes || '',
+              dimensaoLargura: largura,
+              dimensaoProfundidade: profundidade,
               profundidadeAberto: (it as any).profundidade_aberto || '',
             };
           });
@@ -474,7 +504,7 @@ const NovoPedido = () => {
     };
 
     carregarPedido();
-  }, [isEditMode, pedidoIdParam]);
+  }, [isEditMode, pedidoIdParam, authLoading, profile, isAdmin, userStores, navigate, toast]);
 
   // Cálculos Financeiros
   const totalProdutos = useMemo(() => {
@@ -520,28 +550,30 @@ const NovoPedido = () => {
   };
 
   const handleSaveProdutoModal = () => {
-    if (!tempProduto.descricao.trim()) {
+    if (!tempProduto.detalhes.trim() && !tempProduto.descricao.trim()) {
       toast({
-        title: 'Nome do Produto Obrigatório',
-        description: 'Por favor, informe qual é o produto antes de salvar.',
+        title: 'Detalhes Obrigatórios',
+        description: 'Por favor, informe os detalhes do produto antes de salvar.',
         variant: 'destructive',
       });
       return;
     }
+
+    const labelToast = (tempProduto.descricao?.trim() || tempProduto.detalhes.trim()).slice(0, 45);
 
     if (editingProdutoIndex !== null) {
       // Editando existente
       setProdutos(prev => prev.map((p, idx) => (idx === editingProdutoIndex ? tempProduto : p)));
       toast({
         title: 'Produto Atualizado',
-        description: `"${tempProduto.descricao}" foi atualizado com sucesso.`,
+        description: `"${labelToast}" foi atualizado com sucesso.`,
       });
     } else {
       // Adicionando novo
       setProdutos(prev => [...prev, tempProduto]);
       toast({
         title: 'Produto Adicionado',
-        description: `"${tempProduto.descricao}" foi incluído no pedido.`,
+        description: `"${labelToast}" foi incluído no pedido.`,
       });
     }
 
@@ -586,7 +618,7 @@ const NovoPedido = () => {
     try {
       const dataEntregaISO = converterDataParaISO(dataEntrega);
       // Extrai apenas o número do pedido inicial caso contenha ano ou separadores (ex: "49 2026")
-      const primeiroTermo = numeroPedido.trim().split(/[\s\/-]+/)[0];
+      const primeiroTermo = numeroPedido.trim().split(/[\s/-]+/)[0];
       const numeroPedidoLimpo = primeiroTermo.replace(/\D/g, '') || numeroPedido.replace(/\D/g, '') || String(Date.now()).slice(-6);
 
       const primeiroProduto = produtos[0];
@@ -604,9 +636,10 @@ const NovoPedido = () => {
         data_previsao_entrega: dataEntregaISO || null,
         observacoes: observacaoGeral || null,
         frete: parseValor(frete) || null,
-        descricao_sofa: primeiroProduto.descricao,
-        tipo_sofa: primeiroProduto.descricao || null,
-        dimensoes: primeiroProduto.detalhes || null,
+        descricao_sofa: primeiroProduto.descricao?.trim() || primeiroProduto.detalhes.trim() || 'Produto',
+        tipo_sofa: primeiroProduto.descricao?.trim() || null,
+        tecido: primeiroProduto.tecido || null,
+        dimensoes: formatDimensoes(primeiroProduto.dimensaoLargura, primeiroProduto.dimensaoProfundidade) || primeiroProduto.dimensoes || null,
         profundidade_aberto: primeiroProduto.profundidadeAberto || null,
         preco_unitario: parseValor(primeiroProduto.precoUnitario) || null,
         quantidade: quantidadeTotalGeral,
@@ -659,28 +692,32 @@ const NovoPedido = () => {
       }
 
       // Salvar Itens do Pedido (Produtos)
-      const itensPayload = produtos.map((p, idx) => ({
-        pedido_id: pedidoSalvoId,
-        sequencia: idx + 1,
-        descricao: p.descricao,
-        observacoes: p.detalhes || null,
-        preco_unitario: parseValor(p.precoUnitario) || null,
-        quantidade: p.quantidade || 1,
-        desconto_tipo: p.descontoTipo,
-        desconto_valor: parseFloat(p.descontoValor) || 0,
-        visita_tecnica: !!p.visitaTecnicaAtiva,
-        data_visita_tecnica: p.visitaTecnicaAtiva ? (converterDataParaISO(p.visitaTecnicaData) || null) : null,
-        created_by: user.id,
-        espuma: p.espuma || '',
-        tecido: p.tecido || '',
-        metragem_tecido: p.metragemTecido || null,
-        braco: p.braco || '',
-        tipo_pe: p.tipoPe || '',
-        tipo_servico: '',
-        tipo_sofa: p.descricao || '',
-        dimensoes: p.dimensoes || null,
-        profundidade_aberto: p.profundidadeAberto || null,
-      }));
+      const itensPayload = produtos.map((p, idx) => {
+        const dimensoesItem = formatDimensoes(p.dimensaoLargura, p.dimensaoProfundidade) || p.dimensoes || null;
+        return {
+          pedido_id: pedidoSalvoId,
+          sequencia: idx + 1,
+          descricao: p.descricao?.trim() || null,
+          observacoes: p.detalhes || null,
+          nota_interna: p.notaInterna?.trim() || null,
+          preco_unitario: parseValor(p.precoUnitario) || null,
+          quantidade: p.quantidade || 1,
+          desconto_tipo: p.descontoTipo,
+          desconto_valor: parseFloat(p.descontoValor) || 0,
+          visita_tecnica: !!p.visitaTecnicaAtiva,
+          data_visita_tecnica: p.visitaTecnicaAtiva ? (converterDataParaISO(p.visitaTecnicaData) || null) : null,
+          created_by: user.id,
+          espuma: p.espuma || '',
+          tecido: p.tecido || '',
+          metragem_tecido: p.metragemTecido || null,
+          braco: p.braco || '',
+          tipo_pe: p.tipoPe || '',
+          tipo_servico: '',
+          tipo_sofa: p.descricao?.trim() || '',
+          dimensoes: dimensoesItem,
+          profundidade_aberto: p.profundidadeAberto || null,
+        };
+      });
 
       const { data: itensInseridos, error: erroItens } = await supabase
         .from('pedido_itens')
@@ -930,29 +967,35 @@ const NovoPedido = () => {
 
             {infoPedidoExpandido && (
               <CardContent className="space-y-5 pt-1 border-t">
-                {/* Linha de Loja (se administrador ou usuário com múltiplas lojas quando loja selecionada for 'todas') */}
-                {selectedStore === 'todas' && (isAdmin || userStores.length > 1) && (
+                {/* Linha de Loja (admin ou usuário com múltiplas lojas vinculadas; fábrica vê apenas suas lojas vinculadas para criação) */}
+                {(isAdmin || userStores.length > 1 || (isFabrica && selectedStore === 'todas')) && (
                   <div className="p-3 rounded-lg bg-blue-50/60 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-2 text-sm text-blue-700 dark:text-blue-300 font-medium">
                       <Store className="w-4 h-4" />
                       <span>Loja deste Pedido:</span>
                     </div>
-                    <Select value={lojaSelecionadaForm} onValueChange={setLojaSelecionadaForm}>
-                      <SelectTrigger className="w-full sm:w-[220px] bg-background">
-                        <SelectValue placeholder="Selecione a loja" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {(isAdmin || userStores.includes('loja_1')) && (
-                          <SelectItem value="loja_1">Aragão</SelectItem>
-                        )}
-                        {(isAdmin || userStores.includes('loja_2')) && (
-                          <SelectItem value="loja_2">Boa Viagem</SelectItem>
-                        )}
-                        {(isAdmin || userStores.includes('loja_3')) && (
-                          <SelectItem value="loja_3">Tamarineira</SelectItem>
-                        )}
-                      </SelectContent>
-                    </Select>
+                    {isAdmin || userStores.length > 1 ? (
+                      <Select value={lojaSelecionadaForm} onValueChange={setLojaSelecionadaForm}>
+                        <SelectTrigger className="w-full sm:w-[220px] bg-background">
+                          <SelectValue placeholder="Selecione a loja" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(isAdmin || userStores.includes('loja_1')) && (
+                            <SelectItem value="loja_1">Aragão</SelectItem>
+                          )}
+                          {(isAdmin || userStores.includes('loja_2')) && (
+                            <SelectItem value="loja_2">Boa Viagem</SelectItem>
+                          )}
+                          {(isAdmin || userStores.includes('loja_3')) && (
+                            <SelectItem value="loja_3">Tamarineira</SelectItem>
+                          )}
+                        </SelectContent>
+                      </Select>
+                    ) : (
+                      <Badge variant="secondary" className="font-semibold">
+                        {lojaSelecionadaForm === 'loja_1' ? 'Aragão' : lojaSelecionadaForm === 'loja_2' ? 'Boa Viagem' : 'Tamarineira'}
+                      </Badge>
+                    )}
                   </div>
                 )}
 
@@ -1251,7 +1294,7 @@ const NovoPedido = () => {
                               Item #{idx + 1}
                             </Badge>
                             <h4 className="font-bold text-base text-foreground truncate">
-                              {prod.descricao || 'Produto sem nome'}
+                              {prod.descricao || prod.detalhes || 'Produto (pendente ficha técnica)'}
                             </h4>
                             {prod.visitaTecnicaAtiva && (
                               <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 border-blue-200 gap-1 text-[11px]">
@@ -1261,11 +1304,32 @@ const NovoPedido = () => {
                             )}
                           </div>
 
-                          {/* Detalhes livres */}
-                          {prod.detalhes && (
+                          {/* Detalhes livres e pré-cadastro técnico */}
+                          {prod.descricao && prod.detalhes && (
                             <p className="text-xs text-muted-foreground line-clamp-2 pl-0.5">
                               {prod.detalhes}
                             </p>
+                          )}
+                          {(prod.tecido || prod.dimensoes || prod.dimensaoLargura || prod.dimensaoProfundidade || prod.notaInterna) && (
+                            <div className="flex items-center flex-wrap gap-1.5 pt-0.5">
+                              {prod.tecido && (
+                                <Badge variant="secondary" className="text-[11px] font-medium">
+                                  Tecido: {prod.tecido}
+                                </Badge>
+                              )}
+                              {(formatDimensoes(prod.dimensaoLargura, prod.dimensaoProfundidade) || prod.dimensoes) && (
+                                <Badge variant="outline" className="text-[11px] font-medium">
+                                  Tam: {formatDimensoes(prod.dimensaoLargura, prod.dimensaoProfundidade) || prod.dimensoes}
+                                  {prod.profundidadeAberto ? ` (Aberto: ${prod.profundidadeAberto})` : ''}
+                                </Badge>
+                              )}
+                              {prod.notaInterna && (
+                                <Badge variant="outline" className="text-[11px] font-medium border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400 gap-1">
+                                  <Lock className="w-3 h-3" />
+                                  Nota interna
+                                </Badge>
+                              )}
+                            </div>
                           )}
 
                           {/* Fotos miniatura se houver */}
@@ -1879,33 +1943,41 @@ const NovoPedido = () => {
 
           <div className="space-y-5 py-4">
             
-            {/* Qual é o produto? */}
+            {/* Detalhes do Produto (campo rápido para o vendedor) */}
             <div className="space-y-2">
-              <RequiredLabel htmlFor="modalNomeProduto" className="text-sm font-semibold">
-                Qual é o produto?
+              <RequiredLabel htmlFor="modalDetalhesProduto" className="text-sm font-semibold">
+                Detalhes <span className="text-xs font-normal text-muted-foreground">(aparece nos PDFs)</span>
               </RequiredLabel>
-              <Input
-                id="modalNomeProduto"
-                value={tempProduto.descricao}
-                onChange={(e) => setTempProduto(prev => ({ ...prev, descricao: e.target.value }))}
-                placeholder="Ex: Sofá Retrátil 3 Lugares, Poltrona Decorativa, Puff..."
-                className="font-medium text-base"
-                autoFocus
-              />
-            </div>
-
-            {/* Detalhes */}
-            <div className="space-y-2">
-              <Label htmlFor="modalDetalhesProduto" className="text-sm font-semibold">
-                Detalhes
-              </Label>
               <Textarea
                 id="modalDetalhesProduto"
                 value={tempProduto.detalhes}
                 onChange={(e) => setTempProduto(prev => ({ ...prev, detalhes: e.target.value }))}
-                placeholder="Descreva medidas, tecidos, espuma, modelo de braço, pés, acabamento ou qualquer especificação livre..."
+                placeholder="Ex: Sofá Luna retrátil 3L, tecido linho bege, 2,20 x 1,10, braço slim..."
                 rows={3}
-                className="resize-y"
+                className="resize-y font-medium"
+                autoFocus
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Descreva rapidamente o produto, tecido, tamanho ou especificações. A identificação oficial (Qual é o produto, Tecido e Tamanho) será concluída na Ficha Técnica.
+              </p>
+            </div>
+
+            {/* Anotação Interna (não sai nos PDFs) */}
+            <div className="space-y-2 p-3 rounded-xl border border-amber-500/30 bg-amber-500/5">
+              <Label htmlFor="modalNotaInterna" className="text-sm font-semibold flex items-center gap-1.5 text-amber-800 dark:text-amber-300">
+                <Lock className="w-3.5 h-3.5" />
+                Anotação Interna para Fábrica / Controle
+                <Badge variant="outline" className="text-[10px] font-normal border-amber-500/40 text-amber-700 dark:text-amber-400">
+                  Não sai nos PDFs
+                </Badge>
+              </Label>
+              <Textarea
+                id="modalNotaInterna"
+                value={tempProduto.notaInterna || ''}
+                onChange={(e) => setTempProduto(prev => ({ ...prev, notaInterna: e.target.value }))}
+                placeholder="Escreva qualquer cola ou orientação interna para ajudar quem vai preencher a ficha técnica depois..."
+                rows={2}
+                className="resize-y bg-background/80"
               />
             </div>
 

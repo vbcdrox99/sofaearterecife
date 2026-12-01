@@ -45,7 +45,7 @@ const App = () => (
                   </ProtectedRoute>
                 } />
                 <Route path="/dashboard/editar-pedido/:id" element={
-                  <ProtectedRoute>
+                  <ProtectedRoute allowedRoles={['admin', 'gerente', 'funcionario', 'fabrica']}>
                     <NovoPedido />
                   </ProtectedRoute>
                 } />

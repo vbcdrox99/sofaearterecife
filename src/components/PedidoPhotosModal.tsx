@@ -10,6 +10,7 @@ import { ptBR } from 'date-fns/locale';
 import LazyImage from '@/components/LazyImage';
 import { formatOrderNumber } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface PedidoAnexo {
   id: string;
@@ -75,7 +76,9 @@ interface PedidoPhotosModalProps {
 }
 
 const PedidoPhotosModal: React.FC<PedidoPhotosModalProps> = ({ isOpen, onClose, pedidoId, pedidoItemId }) => {
+  const { isFabrica, userStores } = useAuth();
   const [pedido, setPedido] = useState<Pedido | null>(null);
+  const hideFinancials = isFabrica && !!(pedido as any)?.loja && !userStores.includes((pedido as any).loja);
   const [anexos, setAnexos] = useState<PedidoAnexo[]>([]);
   const [itens, setItens] = useState<PedidoItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -276,10 +279,12 @@ const PedidoPhotosModal: React.FC<PedidoPhotosModalProps> = ({ isOpen, onClose, 
                             {produtoSelecionado.profundidade_aberto ? ` (Aberto: ${produtoSelecionado.profundidade_aberto})` : ''}
                           </p>
                         </div>
-                        <div>
-                          <span className="text-xs text-gray-500">Preço Unitário</span>
-                          <p className="text-sm">{typeof produtoSelecionado.preco_unitario === 'number' ? formatCurrency(produtoSelecionado.preco_unitario) : ''}</p>
-                        </div>
+                        {!hideFinancials && (
+                          <div>
+                            <span className="text-xs text-gray-500">Preço Unitário</span>
+                            <p className="text-sm">{typeof produtoSelecionado.preco_unitario === 'number' ? formatCurrency(produtoSelecionado.preco_unitario) : ''}</p>
+                          </div>
+                        )}
                         <div>
                           <span className="text-xs text-gray-500">Espuma</span>
                           <p className="text-sm">{produtoSelecionado.espuma || ''}</p>
@@ -382,7 +387,8 @@ const PedidoPhotosModal: React.FC<PedidoPhotosModalProps> = ({ isOpen, onClose, 
                     </div>
                   )}
 
-                  {/* Resumo Financeiro */}
+                  {/* Resumo Financeiro (oculto para Fábrica em pedidos de outras lojas) */}
+                  {!hideFinancials && (
                   <div className="mt-4 space-y-2">
                     <div className="flex items-center gap-2">
                       <DollarSign className="h-4 w-4 text-gray-500" />
@@ -422,6 +428,7 @@ const PedidoPhotosModal: React.FC<PedidoPhotosModalProps> = ({ isOpen, onClose, 
                       </div>
                     )}
                   </div>
+                  )}
                 </CardContent>
               </Card>
 

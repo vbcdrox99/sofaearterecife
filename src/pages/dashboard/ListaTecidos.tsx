@@ -41,7 +41,7 @@ import type { DateRange } from 'react-day-picker';
 
 const ListaTecidos = () => {
   const { toast } = useToast();
-  const { selectedStore, userStores, isAdmin } = useAuth();
+  const { selectedStore, userStores, canViewAllStores } = useAuth();
   const [itens, setItens] = useState<TecidoItem[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [busca, setBusca] = useState('');
@@ -63,7 +63,7 @@ const ListaTecidos = () => {
   const carregarDados = async () => {
     try {
       setCarregando(true);
-      let query = supabase
+      const query = supabase
         .from('pedido_itens')
         .select(`
           id,
@@ -95,7 +95,7 @@ const ListaTecidos = () => {
         if (!ped) return;
 
         // Filtro de loja do AuthContext
-        if (!isAdmin) {
+        if (!canViewAllStores) {
           if (userStores && userStores.length > 0 && ped.loja && !userStores.includes(ped.loja)) {
             return;
           }
@@ -140,7 +140,7 @@ const ListaTecidos = () => {
 
   useEffect(() => {
     carregarDados();
-  }, [selectedStore, userStores, isAdmin]);
+  }, [selectedStore, userStores, canViewAllStores]);
 
   // Itens filtrados pela busca e filtros
   const itensFiltrados = useMemo(() => {
@@ -719,19 +719,19 @@ const ListaTecidos = () => {
           <div className="border-b-2 border-black pb-2 mb-3 flex justify-between items-start w-full">
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-black text-xs uppercase tracking-wider text-black">
+                <span className="font-black text-sm uppercase tracking-wider text-black">
                   VÁLLERI • SOFÁ & ARTE
                 </span>
-                <span className="text-[9px] px-1.5 py-0.5 rounded bg-neutral-200 text-black font-black uppercase">
+                <span className="text-[11px] px-2 py-0.5 rounded bg-neutral-200 text-black font-black uppercase">
                   {tipoImpressao === 'romaneio' ? 'ROMANEIO DE CORTE' : 'LISTA DE COMPRAS'}
                 </span>
               </div>
-              <h1 className="text-base font-black uppercase tracking-tight text-black mt-0.5">
+              <h1 className="text-lg font-black uppercase tracking-tight text-black mt-0.5">
                 {tipoImpressao === 'compras' 
                   ? 'LISTA OFICIAL DE COMPRA DE TECIDOS' 
                   : 'ROMANEIO DE COMPRA E CORTE DE TECIDOS'}
               </h1>
-              <p className="text-[9px] text-neutral-800 mt-0.5">
+              <p className="text-[11px] text-neutral-800 mt-0.5">
                 {tipoImpressao === 'compras'
                   ? 'Consolidado de tecidos e metragens para compras junto aos fornecedores'
                   : 'Controle de conferência, corte e metragens para linha de produção'}
@@ -740,7 +740,7 @@ const ListaTecidos = () => {
               </p>
             </div>
 
-            <div className="text-right text-[9px] text-neutral-800 leading-tight">
+            <div className="text-right text-[11px] text-neutral-800 leading-snug">
               <p><strong>Emissão:</strong> {format(new Date(), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR })}</p>
               <p><strong>Total de Peças:</strong> {(itensImpressao.length > 0 ? itensImpressao : itensFiltrados).length}</p>
               {totalMetrosGeral > 0 && (
@@ -759,12 +759,12 @@ const ListaTecidos = () => {
               <table className="print-table w-full text-left border-collapse">
                 <colgroup>
                   <col style={{ width: '4%' }} />
-                  <col style={{ width: '8%' }} />
-                  <col style={{ width: '12%' }} />
-                  <col style={{ width: '22%' }} />
-                  <col style={{ width: '10%' }} />
-                  <col style={{ width: '24%' }} />
-                  <col style={{ width: '20%' }} />
+                  <col style={{ width: '9%' }} />
+                  <col style={{ width: '13%' }} />
+                  <col style={{ width: '21%' }} />
+                  <col style={{ width: '11%' }} />
+                  <col style={{ width: '23%' }} />
+                  <col style={{ width: '19%' }} />
                 </colgroup>
                 <thead>
                   <tr className="bg-neutral-100 text-black font-bold">
@@ -789,7 +789,7 @@ const ListaTecidos = () => {
                       <td className="font-bold text-black text-center align-top whitespace-nowrap">
                         #{item.numeroPedido}
                         {item.loja && (
-                          <span className="block text-[7.5px] font-normal text-neutral-600">
+                          <span className="block text-[9.5px] font-normal text-neutral-600">
                             {item.loja}
                           </span>
                         )}
@@ -803,37 +803,37 @@ const ListaTecidos = () => {
                       </td>
 
                       {/* Tecido / Cor */}
-                      <td className="font-bold text-black align-top leading-tight">
+                      <td className="font-bold text-black align-top leading-snug">
                         {item.tecido}
                       </td>
 
                       {/* Metragem */}
                       <td className="text-center align-top font-bold text-black">
                         {item.metragemTecido ? (
-                          <span className="font-black inline-block px-1 py-0.5 bg-neutral-100 rounded border border-neutral-300 text-black">
+                          <span className="font-black inline-block px-1.5 py-0.5 bg-neutral-100 rounded border border-neutral-300 text-black">
                             {item.metragemTecido}
                           </span>
                         ) : (
                           <div className="text-center">
                             <div className="w-11 h-3.5 border-b border-dashed border-neutral-600 mx-auto mt-0.5" />
-                            <span className="text-[7px] text-neutral-500 block">definir</span>
+                            <span className="text-[9px] text-neutral-500 block">definir</span>
                           </div>
                         )}
                       </td>
 
                       {/* Produto & Cliente */}
                       <td className="align-top">
-                        <p className="font-bold text-black leading-tight">{item.produtoDescricao}</p>
-                        <p className="text-[8px] text-neutral-600 leading-tight">{item.clienteNome}</p>
+                        <p className="font-bold text-black leading-snug">{item.produtoDescricao}</p>
+                        <p className="text-[10px] text-neutral-600 leading-snug">{item.clienteNome}</p>
                         {item.dimensoes && (
-                          <p className="text-[7.5px] text-neutral-500 font-medium leading-tight mt-0.5">
+                          <p className="text-[9.5px] text-neutral-500 font-medium leading-snug mt-0.5">
                             Tam: {item.dimensoes}{item.profundidadeAberto ? ` (Ab: ${item.profundidadeAberto})` : ''}
                           </p>
                         )}
                       </td>
 
                       {/* Observações */}
-                      <td className="align-top text-[8px] text-neutral-800 leading-tight">
+                      <td className="align-top text-[10.5px] text-neutral-800 leading-snug">
                         {item.observacoes || '—'}
                       </td>
                     </tr>
@@ -847,10 +847,10 @@ const ListaTecidos = () => {
           {tipoImpressao === 'compras' && (
             <div className="w-full">
               <div className="mb-2">
-                <h2 className="text-xs font-black uppercase text-black">
+                <h2 className="text-sm font-black uppercase text-black">
                   Resumo de Tecidos para Compras e Cotação
                 </h2>
-                <p className="text-[8.5px] text-neutral-700">
+                <p className="text-[11px] text-neutral-700">
                   Agrupamento oficial com a soma estimada de metros por tecido
                 </p>
               </div>
@@ -886,7 +886,7 @@ const ListaTecidos = () => {
                       </td>
                       <td className="text-center align-top font-black text-black">
                         {grp.totalMetrosCalculado > 0 ? (
-                          <span className="px-1 py-0.5 bg-neutral-100 text-black border border-neutral-400 rounded font-black">
+                          <span className="px-1.5 py-0.5 bg-neutral-100 text-black border border-neutral-400 rounded font-black">
                             {formatMetros(grp.totalMetrosCalculado)}
                           </span>
                         ) : grp.metragens.length > 0 ? (
@@ -895,12 +895,12 @@ const ListaTecidos = () => {
                           <div className="w-12 h-3.5 border-b border-dashed border-neutral-600 mx-auto mt-0.5" />
                         )}
                         {grp.itensSemMetragem > 0 && grp.totalMetrosCalculado > 0 && (
-                          <span className="block text-[7px] font-normal text-neutral-600 mt-0.5">
+                          <span className="block text-[9px] font-normal text-neutral-600 mt-0.5">
                             (+ {grp.itensSemMetragem} sem metragem)
                           </span>
                         )}
                       </td>
-                      <td className="text-[8.5px] text-neutral-800 align-top leading-tight">
+                      <td className="text-[10.5px] text-neutral-800 align-top leading-snug">
                         {grp.itens.map(it => `#${it.numeroPedido}`).join(', ')}
                       </td>
                     </tr>
@@ -911,16 +911,16 @@ const ListaTecidos = () => {
           )}
 
           {/* Rodapé de Assinatura / Conferência */}
-          <div className="mt-6 pt-3 border-t border-neutral-400 grid grid-cols-2 gap-8 text-[9px] text-neutral-800 w-full">
+          <div className="mt-6 pt-3 border-t border-neutral-400 grid grid-cols-2 gap-8 text-[11px] text-neutral-800 w-full">
             <div>
               <p className="font-bold text-black">Responsável pelas Compras:</p>
               <div className="border-b border-neutral-500 w-full mt-5" />
-              <p className="text-[7.5px] text-neutral-600 mt-0.5">Nome legível e assinatura</p>
+              <p className="text-[9.5px] text-neutral-600 mt-0.5">Nome legível e assinatura</p>
             </div>
             <div>
               <p className="font-bold text-black">Conferência no Recebimento / Corte:</p>
               <div className="border-b border-neutral-500 w-full mt-5" />
-              <div className="flex justify-between text-[7.5px] text-neutral-600 mt-0.5">
+              <div className="flex justify-between text-[9.5px] text-neutral-600 mt-0.5">
                 <span>Data: _____/_____/_________</span>
                 <span>Status: [  ] Aprovado  [  ] Divergência</span>
               </div>
@@ -1019,8 +1019,8 @@ const ListaTecidos = () => {
             border: 1px solid #374151 !important;
             font-weight: 800 !important;
             color: #000000 !important;
-            padding: 4px 6px !important;
-            font-size: 9px !important;
+            padding: 5px 6px !important;
+            font-size: 11px !important;
             text-transform: uppercase !important;
             word-wrap: break-word !important;
           }
@@ -1029,9 +1029,9 @@ const ListaTecidos = () => {
             border: 1px solid #9ca3af !important;
             vertical-align: top !important;
             color: #000000 !important;
-            padding: 3.5px 6px !important;
-            font-size: 8.5px !important;
-            line-height: 1.25 !important;
+            padding: 4.5px 6px !important;
+            font-size: 11px !important;
+            line-height: 1.35 !important;
             background-color: #ffffff !important;
             background: #ffffff !important;
             word-wrap: break-word !important;
